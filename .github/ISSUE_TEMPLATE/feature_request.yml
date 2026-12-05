@@ -5,8 +5,12 @@ body:
   - type: markdown
     attributes:
       value: |
-        Moyu is local-first and does not bundle manga sources. Describe the user
-        problem first, then the proposed behavior. Do not include private library data.
+        Moyu is local-first by design. The following are **out of scope**:
+        account systems, cloud sync, server-side libraries, bundled manga sources,
+        DRM circumvention, and background telemetry.
+
+        Describe the reading problem first, then the proposed behavior. Do not include
+        private library data, paths, cookies, tokens or third-party manga pages.
   - type: textarea
     id: problem
     attributes:
@@ -18,6 +22,7 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
+      description: Keep it within the local-first boundary where possible.
     validations:
       required: true
   - type: textarea
@@ -30,7 +35,7 @@ body:
     id: version
     attributes:
       label: Moyu version
-      placeholder: 0.17.1
+      placeholder: 0.21.1
     validations:
       required: false
   - type: checkboxes
@@ -38,5 +43,9 @@ body:
     attributes:
       label: Scope check
       options:
+        - label: This request does not require an account system or cloud sync.
+          required: true
         - label: This request does not require bundling a manga source, bypassing access controls, or uploading my library.
+          required: true
+        - label: This request can work without background telemetry or silent network access.
           required: true

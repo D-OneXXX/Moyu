@@ -5,16 +5,21 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping improve Moyu. Do not post personal library paths,
-        book titles, cookies, tokens, session headers, or private URLs. For security
-        issues, use the private advisory link instead of a public issue.
+        Thanks for helping improve Moyu. Please remove personal library paths,
+        book titles, cookies, tokens, session headers, and private URLs before posting.
+
+        **Diagnostics:** open **Settings → Privacy & Security** and export the redacted
+        diagnostics file, then paste the relevant lines below. The export is scrubbed of
+        local paths, titles, credentials and full URLs — please do not attach raw logs instead.
+
+        For security vulnerabilities, use the private advisory link instead of a public issue.
         Do not assign a severity label yourself; maintainers classify P0–P4.
   - type: input
     id: version
     attributes:
       label: Moyu version
       description: Shown in Settings → About & maintenance.
-      placeholder: 0.17.1
+      placeholder: 0.21.1
     validations:
       required: true
   - type: dropdown
@@ -22,7 +27,8 @@ body:
     attributes:
       label: Operating system
       options:
-        - Windows
+        - Windows 10
+        - Windows 11
         - Linux
         - Other / unsure
     validations:
@@ -47,14 +53,15 @@ body:
       description: Choose the closest product area. Maintainers will add area labels.
       options:
         - Library / import / file association
-        - Reader / layout / webtoon
-        - Online reading
+        - Reader / layout / webtoon / PDF
+        - Online reading / Telegram / Telegraph
         - Embedded browser / downloads
+        - LAN reading (Web Access)
+        - Skins / themes / localization
         - Updater / installation / signing
         - Database / backup / restore
         - Security / privacy
         - UI / accessibility
-        - Localization
         - Release / packaging
         - Other / unsure
     validations:
@@ -109,10 +116,10 @@ body:
     validations:
       required: true
   - type: textarea
-    id: logs
+    id: diagnostics
     attributes:
-      label: Relevant logs or diagnostics
-      description: Optional. Remove local paths, titles, cookies, tokens, and private URLs first.
+      label: Redacted diagnostics
+      description: Paste the relevant excerpt from Settings → Privacy & Security → diagnostics export. Remove anything private first.
       render: text
     validations:
       required: false
@@ -121,5 +128,7 @@ body:
     attributes:
       label: Privacy check
       options:
-        - label: I removed personal paths, book titles, credentials, and private URLs from this report.
+        - label: I removed personal paths, book titles, credentials, session headers and private URLs from this report.
+          required: true
+        - label: I understand that screenshots and logs must not contain third-party manga pages.
           required: true

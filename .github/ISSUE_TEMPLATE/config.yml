@@ -3,6 +3,12 @@ contact_links:
   - name: Security vulnerability
     url: https://github.com/D-OneXXX/Moyu/security/advisories/new
     about: Report vulnerabilities privately; do not open a public issue.
-  - name: Build and verification guide
-    url: https://github.com/D-OneXXX/Moyu/blob/main/README.md#development
-    about: Build from source and run the verification commands.
+  - name: Download and release notes
+    url: https://github.com/D-OneXXX/Moyu/releases
+    about: Get the latest Windows or Linux build and read the release notes.
+  - name: 中文使用与构建说明
+    url: https://github.com/D-OneXXX/Moyu/blob/main/README.md
+    about: 功能介绍、局域网阅读、默认数据位置与自行构建。
+  - name: English usage and build guide
+    url: https://github.com/D-OneXXX/Moyu/blob/main/README.en.md
+    about: Features, LAN reading, default data locations and building from source.

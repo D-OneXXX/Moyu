@@ -11,13 +11,19 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::state::AppState;
 use crate::{BookInfo, ImportItemResult};
+
+/// macOS Finder 可能在 `setup` 完成前投递 `RunEvent::Opened`。先把路径
+/// 暂存在进程内，等数据库就绪后再走同一条导入链路，避免“双击启动丢书”。
+static EARLY_PATHS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+const EARLY_PATH_LIMIT: usize = 16;
 
 /// 一次文件关联/命令行直开请求。
 #[derive(Debug, Clone, Serialize)]
@@ -160,7 +166,11 @@ pub fn handle_launch(app: &AppHandle, argv: Vec<String>) {
     let state = match app.try_state::<Arc<AppState>>() {
         Some(state) => state.inner().clone(),
         None => {
-            crate::logging::log_error("open_with", "setup 尚未完成，忽略本次启动路径");
+            // setup 尚未完成：先缓存，flush_early_launch 会在数据库就绪后重放。
+            if let Ok(mut queue) = EARLY_PATHS.lock() {
+                merge_early_paths(&mut queue, paths);
+            }
+            crate::logging::log_error("open_with", "setup 尚未完成，暂存本次启动路径");
             return;
         }
     };
@@ -173,6 +183,37 @@ pub fn handle_launch(app: &AppHandle, argv: Vec<String>) {
             crate::logging::log_error("open_with", &format!("发送打开请求失败：{error}"));
         }
     });
+}
+
+/// 合并早到的打开路径：按平台语义去重，超过上限时丢弃最旧的条目。
+fn merge_early_paths(existing: &mut Vec<String>, incoming: Vec<String>) {
+    for path in incoming {
+        if existing
+            .iter()
+            .any(|item| dedup_key(item) == dedup_key(&path))
+        {
+            continue;
+        }
+        existing.push(path);
+    }
+    if existing.len() > EARLY_PATH_LIMIT {
+        let overflow = existing.len() - EARLY_PATH_LIMIT;
+        existing.drain(0..overflow);
+    }
+}
+
+/// setup 完成、数据库可写后重放暂存的打开路径。
+pub fn flush_early_launch(app: &AppHandle) {
+    let pending = match EARLY_PATHS.lock() {
+        Ok(mut queue) => std::mem::take(&mut *queue),
+        Err(_) => return,
+    };
+    if pending.is_empty() {
+        return;
+    }
+    let mut argv = vec![String::new()];
+    argv.extend(pending);
+    handle_launch(app, argv);
 }
 
 /// macOS `RunEvent::Opened` 的 `file://` URL → 本地路径。
@@ -343,5 +384,25 @@ mod tests {
         assert_eq!(request.failed, 1);
         assert_eq!(request.book.as_ref().map(|b| b.id.as_str()), Some("b1"));
         assert!(request.error_code.is_none());
+    }
+}
+
+#[cfg(test)]
+mod early_launch_tests {
+    use super::*;
+
+    #[test]
+    fn early_paths_dedupe_and_cap_the_queue() {
+        let mut queue = Vec::new();
+        merge_early_paths(
+            &mut queue,
+            vec!["a.cbz".into(), "b.cbz".into(), "a.cbz".into()],
+        );
+        assert_eq!(queue, vec!["a.cbz".to_string(), "b.cbz".to_string()]);
+        for index in 0..20 {
+            merge_early_paths(&mut queue, vec![format!("p{index}.cbz")]);
+        }
+        assert_eq!(queue.len(), EARLY_PATH_LIMIT);
+        assert_eq!(queue.last().map(String::as_str), Some("p19.cbz"));
     }
 }

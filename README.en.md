@@ -118,6 +118,8 @@ No account, no telemetry — with seamless LAN phone handoff and free-form frame
 
 Get the latest build from [GitHub Releases](https://github.com/D-OneXXX/Moyu/releases/latest). Builds are provided for **Windows x64**, **Linux x86_64**, and **macOS 12+ (Apple Silicon / Intel)**.
 
+> **Package rename:** starting with `v1.0.0`, installers are named **Moyu**. Users upgrading from `0.21.x` can install directly and keep their existing library data; the old `MangaReader` uninstall entry can be removed manually.
+
 ### Windows 10 / 11
 
 - Download `Moyu_*_x64-setup.exe` (NSIS installer). In-place upgrades are supported.
@@ -147,14 +149,14 @@ Get the latest build from [GitHub Releases](https://github.com/D-OneXXX/Moyu/rel
 
 ### macOS 12+
 
-- `.dmg` builds are provided for **Apple Silicon (arm64)** and **Intel (x86_64)**. Open the disk image and drag **`MangaReader.app`** into Applications.
+- `.dmg` builds are provided for **Apple Silicon (arm64)** and **Intel (x86_64)**. Open the disk image and drag **`Moyu.app`** into Applications.
 - The app is not notarised with an Apple Developer ID, so Gatekeeper blocks the first launch. Allow it in either way:
   - Choose “Open Anyway” at the bottom of “System Settings → Privacy & Security”; or
   - Run:
 
     ```bash
-    xattr -cr /Applications/MangaReader.app
-    open /Applications/MangaReader.app
+    xattr -cr /Applications/Moyu.app
+    open /Applications/Moyu.app
     ```
 
 - Every release ships a `SHA256SUMS.txt` covering both architectures' `.dmg` and `.app.tar.gz`. In the download folder run:

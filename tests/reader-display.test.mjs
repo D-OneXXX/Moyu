@@ -62,3 +62,13 @@ test("滚轮翻页过滤抖动、缩放滚动与惯性连翻", () => {
     "250ms 内不连续翻页",
   );
 });
+test("损坏的亮度/对比度偏好回落到 100，而不是最亮/最高对比", () => {
+  assert.equal(
+    readerFilterCss("default", Number.NaN, Number.POSITIVE_INFINITY),
+    "none",
+  );
+  assert.equal(
+    readerFilterCss("warm", Number.NaN, Number.NEGATIVE_INFINITY),
+    "brightness(1.02) contrast(0.98) sepia(0.18) saturate(0.92)",
+  );
+});

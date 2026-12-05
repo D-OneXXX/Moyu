@@ -62,7 +62,7 @@ function platformConfigs(macosOverrides = {}) {
       plugins: {
         updater: {
           endpoints: [
-            "https://github.com/D-OneXXX/Moyu/releases/latest/download/latest-macos.json",
+            "https://github.com/D-OneXXX/Moyu/releases/latest/download/latest.json",
           ],
         },
       },
@@ -153,7 +153,7 @@ test("an old repository endpoint in any platform overlay is rejected", () => {
     ...configs["src-tauri/tauri.macos.conf.json"],
     plugins: {
       updater: {
-        endpoints: ["https://github.com/D-OneXXX/MR/releases/latest/download/latest-macos.json"],
+        endpoints: ["https://github.com/D-OneXXX/MR/releases/latest/download/latest.json"],
       },
     },
   };

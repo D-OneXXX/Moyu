@@ -18,7 +18,7 @@ import { commonMessages } from "../src/i18n/messages/common.ts";
 
 /** 升级身份锚点：与安装器、Updater 共用同一组值。 */
 export const RELEASE_ANCHORS = {
-  productName: "MangaReader",
+  productName: "Moyu",
   identifier: "com.local.manga-reader",
   mainBinaryName: "manga-reader-tauri",
 };
@@ -33,7 +33,7 @@ export const LOCALES = ["zh-CN", "zh-TW", "en", "es", "ja", "ko"];
 export const PLATFORM_SURFACE = {
   "src-tauri/tauri.conf.json": "latest.json",
   "src-tauri/tauri.linux.conf.json": "latest-linux-critical.json",
-  "src-tauri/tauri.macos.conf.json": "latest-macos.json",
+  "src-tauri/tauri.macos.conf.json": "latest.json",
 };
 
 function readUtf8(relativePath) {

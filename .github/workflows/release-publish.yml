@@ -482,51 +482,6 @@ jobs:
           echo "未找到可接力的 latest-linux-critical.json：Linux 通道清单必须存在，否则公开下载会 404" >&2
           exit 1
 
-      # macOS 清单接力：与 Linux 清单同样的幂等规则。首次发布时 macOS 通道
-      # 可能尚未公开，此时明确跳过；macOS 发布时会反向保留本通道清单。
-      - name: macOS manifest hand-off (carry latest-macos.json)
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.identity.outputs.tag }}
-        run: |
-          set -euo pipefail
-          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "false" ]; then
-            echo "Release $TAG 仍未公开：拒绝在 Draft 上执行 macOS 清单接力" >&2
-            exit 1
-          fi
-          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx 'latest-macos.json'; then
-            echo "已包含 latest-macos.json"
-            exit 0
-          fi
-          mkdir -p handoff
-          for PREV in $(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name'); do
-            if [ "$PREV" = "$TAG" ]; then continue; fi
-            rm -rf handoff && mkdir -p handoff
-            if gh release download "$PREV" -p latest-macos.json -p rc-record.json -D handoff --clobber 2>/dev/null; then
-              set +e
-              node scripts/release-governance/verify-peer-manifest.mjs \
-                --record handoff/rc-record.json \
-                --manifest handoff/latest-macos.json \
-                --channel macos \
-                --name latest-macos.json \
-                --out handoff/peer-expected-macos.json
-              STATUS=$?
-              set -e
-              if [ "$STATUS" -eq 2 ]; then continue; fi
-              if [ "$STATUS" -ne 0 ]; then exit 1; fi
-              gh release upload "$TAG" handoff/latest-macos.json --clobber
-              cp handoff/peer-expected-macos.json peer-expected-macos.json
-              echo "已从 ${PREV} 接力 latest-macos.json"
-              if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx 'latest-macos.json'; then
-                echo "接力后仍未见 latest-macos.json" >&2
-                exit 1
-              fi
-              exit 0
-            fi
-          done
-          echo "未发现已公开的 macOS 清单，跳过接力；macOS 发布时会补齐本通道清单"
-
       # 最终判据：公开状态 + 两条通道的清单都必须存在且可下载。
       # 不使用 always()：上游任一环节失败时本步骤跳过，工作流保持红色，
       # 不会出现"失败但打印成功摘要"的假绿灯。

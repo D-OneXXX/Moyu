@@ -757,6 +757,8 @@ pub fn run() {
                     })
                     .collect(),
             );
+            // macOS 可能在 setup 前就投递 Opened；数据库就绪后重放暂存路径。
+            open_with::flush_early_launch(app.handle());
             if let Err(e) = resilience::initialize(app.handle(), &resilience_state) {
                 logging::log_error("startup", &format!("韧性守卫初始化失败：{e}"));
             }

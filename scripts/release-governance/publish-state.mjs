@@ -23,7 +23,7 @@ export const CHANNEL_MANIFESTS = {
   linux: { own: "latest-linux-critical.json", peer: "latest.json" },
   // macOS 发布互带两份清单：latest.json 由状态机跟踪，Linux 清单在
   // release-publish-macos.yml 的独立接力步骤中一并保留。
-  macos: { own: "latest-macos.json", peer: "latest.json" },
+  macos: { own: "latest.json", peer: "latest-linux-critical.json" },
 };
 
 /**

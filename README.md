@@ -118,6 +118,8 @@
 
 从 [GitHub Releases](https://github.com/D-OneXXX/Moyu/releases/latest) 获取最新版本。当前提供 **Windows x64**、**Linux x86_64** 与 **macOS 12+（Apple Silicon / Intel）**。
 
+> **安装包更名说明**：`v1.0.0` 起安装包统一命名为 **Moyu**。从 `0.21.x` 升级的用户直接安装即可自动继承原书库数据；旧版 `MangaReader` 的卸载条目可手动移除。
+
 ### Windows 10 / 11
 
 - 下载 `Moyu_*_x64-setup.exe`（NSIS 安装器），支持覆盖升级。
@@ -147,14 +149,14 @@
 
 ### macOS 12+
 
-- 提供 **Apple Silicon（arm64）** 与 **Intel（x86_64）** 两种 `.dmg`；打开后把 **`MangaReader.app`** 拖入「应用程序」。
+- 提供 **Apple Silicon（arm64）** 与 **Intel（x86_64）** 两种 `.dmg`；打开后把 **`Moyu.app`** 拖入「应用程序」。
 - 应用未做 Apple Developer ID 公证，首次启动会被 Gatekeeper 拦截。二选一放行：
   - 在「系统设置 → 隐私与安全性」底部点击「仍要打开」；或
   - 在终端执行：
 
     ```bash
-    xattr -cr /Applications/MangaReader.app
-    open /Applications/MangaReader.app
+    xattr -cr /Applications/Moyu.app
+    open /Applications/Moyu.app
     ```
 
 - 每个 Release 附带 `SHA256SUMS.txt`，覆盖两架构的 `.dmg` 与 `.app.tar.gz`。在下载目录执行：

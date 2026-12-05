@@ -23,8 +23,8 @@ const PRESETS: Record<
   night: { brightness: 0.82, contrast: 1.06, extra: [] },
 };
 
-function clamp(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) return max;
+function clamp(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
   return Math.max(min, Math.min(max, value));
 }
 
@@ -40,9 +40,9 @@ export function readerFilterCss(
 ): string {
   const base = PRESETS[preset] ?? PRESETS.default;
   const brightnessFactor =
-    base.brightness * (clamp(brightness, BRIGHTNESS_MIN, BRIGHTNESS_MAX) / 100);
+    base.brightness * (clamp(brightness, BRIGHTNESS_MIN, BRIGHTNESS_MAX, 100) / 100);
   const contrastFactor =
-    base.contrast * (clamp(contrast, CONTRAST_MIN, CONTRAST_MAX) / 100);
+    base.contrast * (clamp(contrast, CONTRAST_MIN, CONTRAST_MAX, 100) / 100);
   const parts: string[] = [];
   if (Math.abs(brightnessFactor - 1) > 0.0005) {
     parts.push(`brightness(${trim(brightnessFactor)})`);

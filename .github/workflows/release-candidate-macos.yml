@@ -1,13 +1,13 @@
 name: Release candidate (macOS)
 
-# macOS 发布候选：只落成 **Draft**，公开由 release-publish-macos.yml 完成。
-# 一条 macOS Release 同时产出 Apple Silicon 与 Intel 两套 .dmg / .app.tar.gz，
-# 更新清单 latest-macos.json 的两个平台键都必须绑定各自的签名。
+# macOS 发布候选：只落成 **Draft**，公开由 release-publish-unified.yml 完成。
+# 三端共用同一个 vX.Y.Z 标签；本流程把 darwin 两个平台键合并进 latest.json，
+# 并与 Windows 共享同一份 SHA256SUMS.txt。
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "候选标签（vX.Y.Z-macos）。标签必须指向候选提交"
+        description: "候选标签（vX.Y.Z，三端共用）。标签必须指向候选提交"
         required: true
         type: string
       source_commit:
@@ -100,13 +100,12 @@ jobs:
           EXPECTED_COMMIT: ${{ steps.candidate_ref.outputs.commit }}
         run: |
           set -euo pipefail
-          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-macos$'; then
-            echo "macOS 通道标签必须形如 vX.Y.Z-macos：$TAG" >&2
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "macOS 候选必须使用三端共用的 vX.Y.Z 标签：$TAG" >&2
             exit 1
           fi
           VERSION="$(node -p "require('./package.json').version")"
-          BASE="$(printf '%s' "$TAG" | sed -E 's/-macos$//')"
-          if [ "v${VERSION}" != "$BASE" ]; then
+          if [ "v${VERSION}" != "$TAG" ]; then
             echo "标签 $TAG 的基础版本与 package.json v${VERSION} 不一致" >&2
             exit 1
           fi
@@ -228,49 +227,41 @@ jobs:
             base="src-tauri/target/${target}/release/bundle"
             dmg="$(node -e 'const fs=require("fs");const p=process.argv[1];const files=fs.readdirSync(p).filter(n=>n.endsWith(".dmg"));if(files.length!==1){console.error("DMG 数量异常: "+files.join(","));process.exit(1)}process.stdout.write(files[0])' "$base/dmg")"
             archive="$(node -e 'const fs=require("fs");const p=process.argv[1];const files=fs.readdirSync(p).filter(n=>n.endsWith(".app.tar.gz"));if(files.length!==1){console.error("app.tar.gz 数量异常: "+files.join(","));process.exit(1)}process.stdout.write(files[0])' "$base/macos")"
-            cp "$base/dmg/$dmg" "candidate/MangaReader_${VERSION}_${slug}.dmg"
-            cp "$base/macos/$archive" "candidate/MangaReader_${VERSION}_${slug}.app.tar.gz"
-            cp "$base/macos/$archive.sig" "candidate/MangaReader_${VERSION}_${slug}.app.tar.gz.sig"
+            cp "$base/dmg/$dmg" "candidate/Moyu_${VERSION}_${slug}.dmg"
+            cp "$base/macos/$archive" "candidate/Moyu_${VERSION}_${slug}.app.tar.gz"
+            cp "$base/macos/$archive.sig" "candidate/Moyu_${VERSION}_${slug}.app.tar.gz.sig"
           done
-          node scripts/make-macos-manifest.mjs \
-            --dir candidate --version "$VERSION" --tag "$RELEASE_TAG" \
-            --repo "$REPO" --out candidate/latest-macos.json
+          # 先取 Draft 中已有的共享清单（Windows 可能已先上传）；不存在时
+          # 让 merge 脚本从空清单开始。
+          mkdir -p existing
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release download "$RELEASE_TAG" -p latest.json -D candidate --clobber 2>/dev/null || true
+            gh release download "$RELEASE_TAG" -p SHA256SUMS.txt -D existing --clobber 2>/dev/null || true
+          fi
+          BASE_URL="https://github.com/${REPO}/releases/download/${RELEASE_TAG}"
+          node scripts/release-governance/merge-updater-manifest.mjs \
+            --manifest candidate/latest.json --out candidate/latest.json \
+            --version "$VERSION" \
+            --platform darwin-aarch64 \
+            --artifact "candidate/Moyu_${VERSION}_aarch64.app.tar.gz" \
+            --url "${BASE_URL}/Moyu_${VERSION}_aarch64.app.tar.gz" \
+            --platform darwin-x86_64 \
+            --artifact "candidate/Moyu_${VERSION}_x86_64.app.tar.gz" \
+            --url "${BASE_URL}/Moyu_${VERSION}_x86_64.app.tar.gz"
+          node scripts/release-governance/merge-sha256sums.mjs \
+            --dir candidate --existing existing/SHA256SUMS.txt --out candidate/SHA256SUMS.txt
           ls -l candidate/
 
       - name: Verify updater manifest (pre-Draft)
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/verify-updater-manifest.mjs candidate/latest-macos.json \
+          node scripts/verify-updater-manifest.mjs candidate/latest.json \
             --expect-version "${{ steps.identity.outputs.version }}" \
             --require-platform darwin-aarch64
-          node scripts/verify-updater-manifest.mjs candidate/latest-macos.json \
+          node scripts/verify-updater-manifest.mjs candidate/latest.json \
             --expect-version "${{ steps.identity.outputs.version }}" \
             --require-platform darwin-x86_64
-
-      # 安装包摘要：覆盖 .dmg 与 .app.tar.gz，排除 .sig 与清单。
-      - name: Generate SHA256SUMS for installer assets
-        shell: bash
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            const path = require("node:path");
-            const crypto = require("node:crypto");
-            const dir = "candidate";
-            const re = /\.(dmg|app\.tar\.gz)$/;
-            const names = fs.readdirSync(dir).filter((n) => re.test(n)).sort();
-            if (names.length !== 4) {
-              console.error(`macOS 安装包应恰好 4 个（2 dmg + 2 app.tar.gz），实际 ${names.length}`);
-              process.exit(1);
-            }
-            const lines = names.map((name) => {
-              const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, name))).digest("hex");
-              return `${hash}  ${name}`;
-            });
-            fs.writeFileSync(path.join(dir, "SHA256SUMS.txt"), lines.join("\n") + "\n");
-          '
-          cat candidate/SHA256SUMS.txt
 
       - name: Re-check release state before Draft write
         id: release_recheck
@@ -345,17 +336,20 @@ jobs:
           node -e '
             const fs = require("fs");
             const { buildRcRecord, collectCandidateArtifacts, renderRcSummary } = require("./scripts/release-governance/rc-record.mjs");
-            const artifacts = collectCandidateArtifacts("downloaded");
+            const artifacts = collectCandidateArtifacts("downloaded")
+              .filter((item) => /\.(dmg|app\.tar\.gz|app\.tar\.gz\.sig)$/.test(item.name));
             const record = buildRcRecord({
               tag: process.env.TAG,
               commit: process.env.COMMIT,
+              channel: "macos",
+              platform: "darwin-universal",
               qa: { workflow: "qa-full", runId: process.env.QA_RUN_ID, buildCommit: process.env.COMMIT },
               artifacts,
             });
-            fs.writeFileSync("rc-record.json", JSON.stringify(record, null, 2) + "\n");
-            fs.writeFileSync("rc-summary.md", renderRcSummary(record) + "\n");
+            fs.writeFileSync("rc-record-macos.json", JSON.stringify(record, null, 2) + "\n");
+            fs.writeFileSync("rc-summary-macos.md", renderRcSummary(record) + "\n");
           '
-          gh release upload "$TAG" rc-record.json rc-summary.md --clobber
+          gh release upload "$TAG" rc-record-macos.json rc-summary-macos.md --clobber
 
       - name: Summarize candidate
         shell: bash

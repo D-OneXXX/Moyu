@@ -401,11 +401,22 @@ export function buildRcRecord(input) {
   if (!parsed) {
     throw new Error(`标签不符合任何通道的命名约定：${input.tag}`);
   }
+  // 单一 vX.Y.Z 发布允许多平台候选共用一个标签：调用方必须显式声明
+  // channel（windows / linux-critical / macos），否则沿用标签的默认通道。
+  const channel = CHANNELS[input.channel || parsed.channel];
+  if (!channel) {
+    throw new Error(`未知通道：${String(input.channel)}`);
+  }
+  const version = String(input.version || parsed.version);
+  if (!SEMVER.test(version)) {
+    throw new Error(`版本号非法：${version}`);
+  }
+  // 无后缀标签必须与版本一致；带后缀的旧通道仍由 parseTag 校验。
+  if (!/-/.test(input.tag) && `v${version}` !== input.tag) {
+    throw new Error(`标签 ${input.tag} 与版本 ${version} 不一致`);
+  }
   if (!HEX40.test(String(input.commit || ""))) {
     throw new Error("commit 必须是 40 位十六进制");
-  }
-  if (!SEMVER.test(parsed.version)) {
-    throw new Error(`版本号非法：${parsed.version}`);
   }
   const artifacts = (input.artifacts || []).map((item) => {
     if (!item.name || !HEX64.test(String(item.sha256 || ""))) {
@@ -422,12 +433,12 @@ export function buildRcRecord(input) {
     kind: RC_KIND,
     // 演练候选必须带标记：发布闸门据此无条件拒绝。
     rehearsal: parsed.rehearsal === true,
-    rcId: `rc-${parsed.tag}-${String(input.commit).slice(0, 12)}`,
-    version: parsed.version,
+    rcId: `rc-${parsed.tag}-${String(input.commit).slice(0, 12)}-${channel.id}`,
+    version,
     tag: parsed.tag,
     commit: String(input.commit),
-    channel: parsed.channel,
-    platform: parsed.platform,
+    channel: channel.id,
+    platform: String(input.platform || channel.platform),
     qa: {
       workflow: input.qa?.workflow || "qa-full",
       runId: String(input.qa?.runId || ""),
@@ -456,10 +467,18 @@ export function validateRcRecord(record) {
     if (parsed.version !== record.version) {
       problems.push(`版本与标签不一致：标签=${parsed.version} 记录=${record.version}`);
     }
-    if (parsed.channel !== record.channel) {
+    const channel = CHANNELS[record.channel];
+    const plainTag = /^v\d+\.\d+\.\d+$/.test(String(record.tag || ""));
+    // 单一 vX.Y.Z 发布：三端共用一个标签，记录通过显式 channel 区分；
+    // 旧通道仍要求标签后缀与通道严格一致。
+    if (!channel) {
+      problems.push(`未知通道：${String(record.channel)}`);
+    } else if (parsed.channel !== record.channel && !plainTag) {
       problems.push(`通道与标签不一致：标签=${parsed.channel} 记录=${record.channel}`);
     }
-    if (parsed.platform !== record.platform) {
+    if (channel && channel.platform !== record.platform) {
+      problems.push(`平台与通道不一致：期望=${channel.platform} 记录=${record.platform}`);
+    } else if (!channel && parsed.platform !== record.platform) {
       problems.push(`平台与通道不一致：期望=${parsed.platform} 记录=${record.platform}`);
     }
   }

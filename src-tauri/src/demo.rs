@@ -58,6 +58,12 @@ pub(crate) fn is_demo_sample_path(canon: &Path, data_root: &Path) -> bool {
         return false;
     }
     let candidate = sample_path(data_root);
+    // 演示书路径本身必须是普通文件：若它是符号链接，canonicalize 会把
+    // 任意目标文件误当成白名单内的演示书，从而绕过删除/读取边界。
+    match std::fs::symlink_metadata(&candidate) {
+        Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() => {}
+        _ => return false,
+    }
     match (
         std::fs::canonicalize(&candidate),
         std::fs::canonicalize(canon),
@@ -184,6 +190,22 @@ mod tests {
         std::fs::create_dir_all(&fake).unwrap();
         std::fs::write(fake.join("payload.bin"), b"x").unwrap();
         assert!(!is_demo_sample_path(&fake.canonicalize().unwrap(), &root));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_demo_path_does_not_allowlist_its_target() {
+        let root = temp_root("allow-link");
+        let downloads = root.join("downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let outside = root.join("outside.cbz");
+        std::fs::write(&outside, b"outside").unwrap();
+        std::os::unix::fs::symlink(&outside, downloads.join(DEMO_FILE_NAME)).unwrap();
+        assert!(!is_demo_sample_path(
+            &outside.canonicalize().unwrap(),
+            &root
+        ));
         std::fs::remove_dir_all(root).ok();
     }
 

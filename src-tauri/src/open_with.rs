@@ -179,6 +179,10 @@ pub fn handle_launch(app: &AppHandle, argv: Vec<String>) {
 ///
 /// 非 `file://` URL（http 链接等）直接忽略；百分号编码由 `to_file_path`
 /// 解码。保留调用方顺序，大小写去重交给 [`extract_paths`] 的平台语义。
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "ios", target_os = "android")),
+    allow(dead_code)
+)]
 fn opened_urls_to_paths(urls: Vec<url::Url>) -> Vec<String> {
     urls.into_iter()
         .filter_map(|url| url.to_file_path().ok())
@@ -189,6 +193,10 @@ fn opened_urls_to_paths(urls: Vec<url::Url>) -> Vec<String> {
 /// 处理 macOS Finder 双击 / Dock 拖入的打开事件。
 ///
 /// 与命令行直开共用同一条链路：校验 → 后台导入 → 入队 → `open-with-pending`。
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "ios", target_os = "android")),
+    allow(dead_code)
+)]
 pub fn handle_opened_urls(app: &AppHandle, urls: Vec<url::Url>) {
     let mut argv = vec![String::new()];
     argv.extend(opened_urls_to_paths(urls));
@@ -263,17 +271,19 @@ mod tests {
 
     #[test]
     fn opened_file_urls_are_decoded_and_non_file_urls_skipped() {
+        let with_space = std::env::temp_dir().join("Moyu Library").join("海贼王.cbz");
+        let plain = std::env::temp_dir().join("plain.rar");
         let urls = vec![
-            url::Url::parse("file:///tmp/Moyu%20Library/%E6%B5%B7%E8%B4%BC%E7%8E%8B.cbz").unwrap(),
+            url::Url::from_file_path(&with_space).unwrap(),
             url::Url::parse("https://example.com/book.cbz").unwrap(),
-            url::Url::parse("file:///tmp/plain.rar").unwrap(),
+            url::Url::from_file_path(&plain).unwrap(),
         ];
         let paths = opened_urls_to_paths(urls);
         assert_eq!(
             paths,
             vec![
-                "/tmp/Moyu Library/海贼王.cbz".to_string(),
-                "/tmp/plain.rar".to_string()
+                with_space.to_string_lossy().into_owned(),
+                plain.to_string_lossy().into_owned()
             ]
         );
     }

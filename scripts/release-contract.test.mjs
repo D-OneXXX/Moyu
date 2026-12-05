@@ -31,7 +31,7 @@ const linuxOverlay = readJson("src-tauri/tauri.linux.conf.json");
 /* ------------------------------------------------------------------ */
 
 test("发行面：产品标识与安装器目标固定", () => {
-  assert.equal(tauri.productName, "MangaReader");
+  assert.equal(tauri.productName, "Moyu");
   assert.equal(tauri.identifier, "com.local.manga-reader");
   assert.equal(tauri.mainBinaryName, "manga-reader-tauri");
   // AGENTS.md §4.1：Windows 只发布 NSIS，禁止加入 msi。

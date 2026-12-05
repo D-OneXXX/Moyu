@@ -4629,10 +4629,18 @@ fn sensitive_system_dirs() -> Vec<PathBuf> {
     }
     #[cfg(not(windows))]
     {
-        for path in [
+        let paths = vec![
             "/usr", "/etc", "/var", "/opt", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/dev",
             "/proc", "/sys", "/run",
-        ] {
+        ];
+        // 与 backup::system_dirs 同理：macOS 临时目录位于 /var/folders，
+        // 且 /var 是指向 /private/var 的系统别名，不能整体视为敏感目录。
+        #[cfg(target_os = "macos")]
+        let paths = paths
+            .into_iter()
+            .filter(|path| *path != "/var")
+            .collect::<Vec<_>>();
+        for path in paths {
             dirs.push(PathBuf::from(path));
         }
     }
@@ -6192,6 +6200,10 @@ mod tests {
         name.push(0xFF);
         name.extend_from_slice(b".cbz");
         let path = dir.join(std::ffi::OsString::from_vec(name));
+        // APFS/HFS+ 以 EILSEQ 拒绝创建非 UTF-8 文件名，因此 macOS 上无法
+        // 真正落盘。`scan_single_book` 在触碰文件系统之前就拒绝非 UTF-8
+        // 路径，直接以该路径调用即可覆盖同一守卫。
+        #[cfg(not(target_os = "macos"))]
         build_zip(&path);
 
         let conn = rusqlite::Connection::open_in_memory().unwrap();

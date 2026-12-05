@@ -307,7 +307,9 @@ jobs:
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
-          uploadUpdaterJson: true
+          # 三端共用 latest.json：不能让 tauri-action 用 Windows 单平台版本
+          # 覆盖 macOS 条目；构建后再用 merge-updater-manifest.mjs 合并。
+          uploadUpdaterJson: false
           updaterJsonPreferNsis: true
           args: "--bundles nsis"
 
@@ -321,46 +323,39 @@ jobs:
           rm -rf candidate && mkdir -p candidate
           gh release download "$TAG" --dir candidate --clobber
           ls -l candidate/
-      - name: Verify updater manifest (pre-Draft)
-        shell: bash
-        run: |
-          set -euo pipefail
-          MANIFEST="candidate/latest.json"
-          if [ ! -f "$MANIFEST" ]; then
-            echo "缺少更新清单（tauri-action 应产出 latest.json）：$MANIFEST" >&2
-            exit 1
-          fi
-          node scripts/verify-updater-manifest.mjs "$MANIFEST" \
-            --require-platform windows-x86_64
 
-      # 安装包摘要：只覆盖 exe/deb/rpm/AppImage，排除 .sig、latest.json 与 nsis.zip。
-      # 必须在 RC record 之前上传，使摘要文件本身被 rc-record 绑定。
-      - name: Generate SHA256SUMS for installer assets
+      - name: Merge shared latest.json and SHA256SUMS
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.identity.outputs.tag }}
+          VERSION: ${{ steps.identity.outputs.version }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            const path = require("node:path");
-            const crypto = require("node:crypto");
-            const dir = "candidate";
-            const re = /\.(exe|deb|rpm|AppImage)$/;
-            const names = fs.readdirSync(dir).filter((n) => re.test(n)).sort();
-            if (names.length === 0) {
-              console.error("没有安装包可计算摘要");
-              process.exit(1);
-            }
-            const lines = names.map((name) => {
-              const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, name))).digest("hex");
-              return `${hash}  ${name}`;
-            });
-            fs.writeFileSync("SHA256SUMS.txt", lines.join("\n") + "\n");
-          '
+          EXE="$(ls candidate/*.exe 2>/dev/null | head -1 || true)"
+          if [ -z "$EXE" ] || [ ! -f "$EXE.sig" ]; then
+            echo "缺少 NSIS 安装包或 .exe.sig 签名，无法生成 latest.json" >&2
+            exit 1
+          fi
+          BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
+          node scripts/release-governance/merge-updater-manifest.mjs \
+            --manifest candidate/latest.json --out candidate/latest.json \
+            --version "$VERSION" \
+            --platform windows-x86_64 \
+            --artifact "$EXE" \
+            --url "${BASE_URL}/$(basename "$EXE")"
+          node scripts/release-governance/merge-sha256sums.mjs \
+            --dir candidate --existing candidate/SHA256SUMS.txt --out SHA256SUMS.txt
           cat SHA256SUMS.txt
-          gh release upload "$TAG" SHA256SUMS.txt --clobber
+          gh release upload "$TAG" candidate/latest.json SHA256SUMS.txt --clobber
+
+      - name: Verify updater manifest (pre-Draft)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/verify-updater-manifest.mjs candidate/latest.json \
+            --require-platform windows-x86_64
 
       # ---------- 只创建 Draft：绝不公开发布 ----------
       - name: Build and upload RC record
@@ -381,10 +376,13 @@ jobs:
             // 治理文件（rc-record / rc-summary / signature-verification /
             // install-verification）不进入制品清单：重跑候选时不会被自己的
             // 回执污染摘要，从而不会因「记录之外的制品」被发布门禁拒绝。
-            const artifacts = collectCandidateArtifacts("downloaded");
+            const artifacts = collectCandidateArtifacts("downloaded")
+              .filter((item) => /\.(exe|exe\.sig|nsis\.zip)$/.test(item.name));
             const record = buildRcRecord({
               tag: process.env.TAG,
               commit: process.env.COMMIT,
+              channel: "windows",
+              platform: "windows-x86_64",
               qa: { workflow: "qa-full", runId: process.env.QA_RUN_ID, buildCommit: process.env.COMMIT },
               artifacts,
             });
@@ -423,8 +421,8 @@ jobs:
             --version "$VERSION" \
             --commit "$COMMIT" \
             --platform windows-x86_64 \
-            --out "$EVIDENCE_DIR/signature-verification.json"
-          gh release upload "$TAG" "$EVIDENCE_DIR/signature-verification.json" --clobber
+            --out "$EVIDENCE_DIR/signature-verification-windows.json"
+          gh release upload "$TAG" "$EVIDENCE_DIR/signature-verification-windows.json" --clobber
 
       - name: Upload install verification attestation (optional at candidate stage)
         if: ${{ inputs.install_attestation_b64 != '' }}
@@ -435,10 +433,16 @@ jobs:
           ATTESTATION_B64: ${{ inputs.install_attestation_b64 }}
         run: |
           set -euo pipefail
-          printf '%s' "$ATTESTATION_B64" | base64 -d > install-verification.json
-          node -e 'JSON.parse(require("fs").readFileSync("install-verification.json","utf8"))'
-          gh release upload "$TAG" install-verification.json --clobber
-          rm -f install-verification.json
+          # 单一 vX.Y.Z Release 下按平台分名，避免覆盖 Linux 的安装回执。
+          if printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            EVIDENCE="install-verification-windows.json"
+          else
+            EVIDENCE="install-verification.json"
+          fi
+          printf '%s' "$ATTESTATION_B64" | base64 -d > "$EVIDENCE"
+          node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$EVIDENCE"
+          gh release upload "$TAG" "$EVIDENCE" --clobber
+          rm -f "$EVIDENCE"
 
       - name: Summarize candidate
         shell: bash

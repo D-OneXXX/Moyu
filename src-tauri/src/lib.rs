@@ -757,6 +757,8 @@ pub fn run() {
                     })
                     .collect(),
             );
+            // macOS 可能在 setup 前就投递 Opened；数据库就绪后重放暂存路径。
+            open_with::flush_early_launch(app.handle());
             if let Err(e) = resilience::initialize(app.handle(), &resilience_state) {
                 logging::log_error("startup", &format!("韧性守卫初始化失败：{e}"));
             }
@@ -925,8 +927,16 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
-    app.run(|app_handle, event| {
-        if let tauri::RunEvent::ExitRequested { .. } = event {
+    app.run(|app_handle, event| match event {
+        // macOS Finder 双击 / Dock 拖入：file:// URL 走与命令行相同的导入链路。
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+        tauri::RunEvent::Opened { urls } => open_with::handle_opened_urls(app_handle, urls),
+        // 关闭到托盘后点 Dock 图标：`applicationShouldHandleReopen` 唤出主窗。
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { .. } => tray::show_main(app_handle),
+        tauri::RunEvent::ExitRequested { .. } => {
+            // `Cmd+Q` 等非托盘退出：置位后关窗拦截器不再隐藏窗口。
+            tray::mark_exiting();
             // D1b：退出前先关闭控制面监听、配对窗口与全部会话。失败只记录
             // 稳定码，不自动重试/重启；随后完成数据库 WAL 收尾。
             let web_access = app_handle.state::<Arc<web_access::WebAccessRuntime>>();
@@ -956,6 +966,7 @@ pub fn run() {
                 logging::log_error("database", "退出时数据库收尾未完成（blocking-task-failed）");
             }
         }
+        _ => {}
     });
 }
 

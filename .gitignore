@@ -70,3 +70,4 @@ tests/qa/qa-knowledge-base.json
 
 # Local agent workspace (session memory and notes, kept locally, never published)
 /.workbuddy/
+/Moyu-*-debug-*.exe

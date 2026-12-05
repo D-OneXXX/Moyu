@@ -786,8 +786,8 @@ export function checkReleaseGovernance(root, report) {
     if (source.includes("releaseDraft: false")) {
       errors.push(`${name} 不得直接公开发布（releaseDraft: false）`);
     }
-    if (!source.includes("rc-record.json")) {
-      errors.push(`${name} 必须产出 rc-record.json（审批依据）`);
+    if (!/rc-record(?:-linux|-macos)?\.json/.test(source)) {
+      errors.push(`${name} 必须产出平台 RC 记录（rc-record*.json，审批依据）`);
     }
     // 隔离演练模式：只允许 v0.0.0-rehearsal，产物带前缀且永不发布。
     // 目前只在 Windows 候选工作流提供（NSIS 安装验证是正式发布的强制条件）。
@@ -1303,8 +1303,8 @@ export function checkReleaseSurface(root, report) {
   if (conf) {
     // 升级身份：NSIS 的卸载/升级键、快捷方式与文件关联都依赖这两个值。
     // 一旦改名，旧版本的桌面快捷方式、.cbz 关联和自动更新继承会断链。
-    if (conf.productName !== "MangaReader") {
-      errors.push(`productName 必须固定为 MangaReader（当前 ${conf.productName}）`);
+    if (conf.productName !== "Moyu") {
+      errors.push(`productName 必须固定为 Moyu（当前 ${conf.productName}）`);
     }
     if (conf.identifier !== "com.local.manga-reader") {
       errors.push(
@@ -1481,7 +1481,8 @@ export function checkReleaseSurface(root, report) {
     "npm run build",
     // 候选只落成 Draft，并产出审批依据。
     "releaseDraft: true",
-    "uploadUpdaterJson: true",
+    "uploadUpdaterJson: false",
+    "merge-updater-manifest.mjs",
     "rc-record.json",
     // QA 证据按 run id 绑定到候选 Commit。
     "qa_run_id",
@@ -1558,7 +1559,8 @@ export function checkReleaseSurface(root, report) {
     "npm run build",
     "--config src-tauri/tauri.linux.conf.json",
     "--draft",
-    "rc-record.json",
+    "rc-record-linux.json",
+    "merge-sha256sums.mjs",
     "qa_run_id",
     "verify-updater-manifest.mjs",
     "release-notes.mjs",
@@ -1699,20 +1701,120 @@ export function checkReleaseSurface(root, report) {
     errors.push("CI 的 npm run build 必须包含 noEmit TypeScript 检查");
   }
 
-  // 双端锁定：CI 与打包配置不得出现 macOS 残留（runner / darwin / icns）。
+  // 三端统一发行表面：Windows / Linux / macOS 共用同一个 vX.Y.Z Release，
+  // 每个候选都必须合并 latest.json 与 SHA256SUMS，统一发布工作流必须校验
+  // 三份 RC 记录与两份清单。
   const workflowsDir = path.join(root, ".github", "workflows");
-  if (fs.existsSync(workflowsDir)) {
-    for (const file of fs.readdirSync(workflowsDir).filter((name) => name.endsWith(".yml"))) {
-      const source = read(path.join(".github", "workflows", file));
-      for (const pattern of ["macos-", "aarch64-apple-darwin", "x86_64-apple-darwin"]) {
-        if (source.includes(pattern)) {
-          errors.push(`${file} 含 macOS 构建残留 ${pattern}`);
-        }
+  const platformWorkflows = {
+    ".github/workflows/ci-macos-check.yml": [
+      "macos-15",
+      "npx tsc --noEmit",
+      "cargo test --lib",
+      "run-qa.mjs --suite=static",
+    ],
+    ".github/workflows/release-candidate-macos.yml": [
+      "workflow_dispatch",
+      "macos-15",
+      "aarch64-apple-darwin",
+      "x86_64-apple-darwin",
+      "tauri.macos.conf.json",
+      "latest.json",
+      "merge-updater-manifest.mjs",
+      "merge-sha256sums.mjs",
+      "rc-record-macos.json",
+      "SHA256SUMS.txt",
+      "release-notes.mjs",
+    ],
+    ".github/workflows/release-publish-unified.yml": [
+      "workflow_dispatch",
+      "rc-record.json",
+      "rc-record-linux.json",
+      "rc-record-macos.json",
+      "latest.json",
+      "latest-linux-critical.json",
+      "SHA256SUMS.txt",
+      "verify-unified-release.mjs",
+    ],
+  };
+  for (const [file, markers] of Object.entries(platformWorkflows)) {
+    const full = path.join(root, file);
+    if (!fs.existsSync(full)) {
+      errors.push(`缺少 macOS/统一发布工作流 ${file}`);
+      continue;
+    }
+    const source = fs.readFileSync(full, "utf8");
+    for (const marker of markers) {
+      if (!source.includes(marker)) {
+        errors.push(`${file} 缺少 ${marker}`);
       }
     }
   }
-  if (fs.existsSync(path.join(root, "src-tauri", "icons", "icon.icns"))) {
-    errors.push("src-tauri/icons/icon.icns 仍存在（macOS 图标残留）");
+  for (const [file, markers] of [
+    [".github/workflows/release-candidate.yml", ["merge-updater-manifest.mjs", "merge-sha256sums.mjs", "windows-x86_64"]],
+    [".github/workflows/release-candidate-linux.yml", ["merge-sha256sums.mjs", "rc-record-linux.json", "linux-x86_64"]],
+  ]) {
+    const full = path.join(root, file);
+    if (!fs.existsSync(full)) {
+      errors.push(`缺少候选工作流 ${file}`);
+      continue;
+    }
+    const source = fs.readFileSync(full, "utf8");
+    for (const marker of markers) {
+      if (!source.includes(marker)) {
+        errors.push(`${file} 缺少三端聚合标记 ${marker}`);
+      }
+    }
+  }
+  for (const file of fs.existsSync(workflowsDir)
+    ? fs.readdirSync(workflowsDir).filter((name) => name.endsWith(".yml"))
+    : []) {
+    const source = read(path.join(".github", "workflows", file));
+    if (source.includes("github.com/D-OneXXX/MR")) {
+      errors.push(`${file} 仍指向旧仓库 D-OneXXX/MR`);
+    }
+  }
+
+  const icnsPath = path.join(root, "src-tauri", "icons", "icon.icns");
+  if (!fs.existsSync(icnsPath) || fs.statSync(icnsPath).size < 1024) {
+    errors.push("src-tauri/icons/icon.icns 缺失或过小");
+  }
+
+  const macosConf = parseJson("src-tauri/tauri.macos.conf.json");
+  if (macosConf) {
+    const macTargets = macosConf.bundle?.targets ?? [];
+    if (JSON.stringify(macTargets) !== JSON.stringify(["dmg", "app"])) {
+      errors.push(`tauri.macos.conf.json 的 bundle.targets 必须为 ["dmg","app"]（当前 ${JSON.stringify(macTargets)}）`);
+    }
+    if (macosConf.bundle?.macOS?.minimumSystemVersion !== "12.0") {
+      errors.push("tauri.macos.conf.json 的 macOS.minimumSystemVersion 必须为 12.0");
+    }
+    if (macosConf.bundle?.createUpdaterArtifacts !== true) {
+      errors.push("tauri.macos.conf.json 必须启用 createUpdaterArtifacts");
+    }
+    const macIcons = Array.isArray(macosConf.bundle?.icon) ? macosConf.bundle.icon : [];
+    if (!macIcons.includes("icons/icon.icns")) {
+      errors.push("tauri.macos.conf.json 的 bundle.icon 必须包含 icons/icon.icns");
+    }
+    const macEndpoints = Array.isArray(macosConf.plugins?.updater?.endpoints)
+      ? macosConf.plugins.updater.endpoints
+      : [];
+    if (!macEndpoints.some((endpoint) => typeof endpoint === "string" && endpoint.endsWith("/latest.json"))) {
+      errors.push("tauri.macos.conf.json 的 updater 端点必须指向 latest.json");
+    }
+    const macExtensions = (macosConf.bundle?.fileAssociations ?? []).flatMap((entry) =>
+      Array.isArray(entry?.ext) ? entry.ext : [],
+    );
+    for (const ext of ["cbz", "zip", "rar", "cbr", "pdf"]) {
+      if (!macExtensions.includes(ext)) {
+        errors.push(`tauri.macos.conf.json 的 fileAssociations 缺少 .${ext}`);
+      }
+    }
+  }
+  for (const file of ["src-tauri/tauri.conf.json", "src-tauri/tauri.linux.conf.json", "src-tauri/tauri.macos.conf.json"]) {
+    const source = read(file);
+    if (source.includes("github.com/D-OneXXX/MR")) {
+      errors.push(`${file} 仍指向旧仓库 D-OneXXX/MR`);
+    }
   }
 
   const lib = read("src-tauri/src/lib.rs");
@@ -1748,9 +1850,9 @@ export function checkReleaseSurface(root, report) {
       details: errors.join(" | "),
       location: "src-tauri/tauri.conf.json",
       expected:
-        "文件关联 .cbz/.zip、createUpdaterArtifacts、plugins.updater、签名 CI、主窗 updater 代理命令（无 updater:default）、五个命令与三个用户入口齐全",
+        "三端（Win/Linux/macOS）文件关联与更新端点齐全、createUpdaterArtifacts、签名 CI、主窗 updater 代理命令（无 updater:default）、五个命令与三个用户入口齐全",
       actual: errors.join(" | "),
-      rootCause: "新增发行能力时漏改配置、命令注册或权限文件",
+      rootCause: "新增发行能力或平台时漏改配置、命令注册或权限文件",
       fix: "按内部发布与技术文档（维护者本地维护）补齐缺失项",
     });
   } else {
@@ -1759,7 +1861,7 @@ export function checkReleaseSurface(root, report) {
       suite: "static",
       layer: "static",
       title: "文件关联/备份/Updater/单实例静态契约齐全",
-      details: "tauri.conf + tauri.linux.conf + 双发版流水线 + 命令注册 + 三个入口文件",
+      details: "tauri.conf + tauri.linux.conf + tauri.macos.conf + 三端发版流水线 + 命令注册 + 三个入口文件",
     });
   }
 }

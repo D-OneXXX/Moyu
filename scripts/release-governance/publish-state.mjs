@@ -21,6 +21,9 @@ import { fileURLToPath } from "node:url";
 export const CHANNEL_MANIFESTS = {
   windows: { own: "latest.json", peer: "latest-linux-critical.json" },
   linux: { own: "latest-linux-critical.json", peer: "latest.json" },
+  // macOS 发布互带两份清单：latest.json 由状态机跟踪，Linux 清单在
+  // release-publish-macos.yml 的独立接力步骤中一并保留。
+  macos: { own: "latest.json", peer: "latest-linux-critical.json" },
 };
 
 /**
@@ -28,7 +31,7 @@ export const CHANNEL_MANIFESTS = {
  */
 export function assessPublicationState({ isDraft, assets = [], channel }) {
   const spec = CHANNEL_MANIFESTS[channel];
-  if (!spec) throw new Error(`未知发布通道：${channel}（只支持 windows / linux）`);
+  if (!spec) throw new Error(`未知发布通道：${channel}（只支持 windows / linux / macos）`);
   if (typeof isDraft !== "boolean") throw new Error("isDraft 必须是布尔值");
 
   const names = new Set(
@@ -83,7 +86,7 @@ function main(argv) {
   const inputPath = inputAt >= 0 ? args[inputAt + 1] : "";
 
   if (!channel || !inputPath) {
-    console.error("[publish-state] 用法：--channel <windows|linux> --input <release.json>");
+    console.error("[publish-state] 用法：--channel <windows|linux|macos> --input <release.json>");
     return 2;
   }
 

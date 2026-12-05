@@ -795,14 +795,29 @@ mod tests {
     }
 
     fn send_request(port: u16, request: &str) -> String {
-        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("连接 handoff");
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        stream.write_all(request.as_bytes()).unwrap();
-        let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
-        response
+        // macOS CI 上偶发「连接已建立但服务端尚未 accept」导致首次写入
+        // 被重置；对测试客户端做有限重试，避免把调度抖动当成协议失败。
+        let mut last_error = None;
+        for attempt in 0..5 {
+            match TcpStream::connect((Ipv4Addr::LOCALHOST, port)) {
+                Ok(mut stream) => {
+                    if let Err(error) = stream.set_read_timeout(Some(Duration::from_secs(5))) {
+                        last_error = Some(error.to_string());
+                    } else if let Err(error) = stream.write_all(request.as_bytes()) {
+                        last_error = Some(error.to_string());
+                    } else {
+                        let mut response = String::new();
+                        match stream.read_to_string(&mut response) {
+                            Ok(_) => return response,
+                            Err(error) => last_error = Some(error.to_string()),
+                        }
+                    }
+                }
+                Err(error) => last_error = Some(error.to_string()),
+            }
+            std::thread::sleep(Duration::from_millis(25 * (attempt + 1)));
+        }
+        panic!("连接 handoff 失败：{}", last_error.unwrap_or_default());
     }
 
     fn post_json(port: u16, token: &str, body: &str) -> String {

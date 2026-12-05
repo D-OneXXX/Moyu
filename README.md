@@ -11,7 +11,7 @@
 
 [![Latest Release](https://img.shields.io/github/v/release/D-OneXXX/Moyu?style=flat-square&label=Latest%20Release&color=38A8F8)](https://github.com/D-OneXXX/Moyu/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-38A8F8?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2B%20%7C%20Linux-0B111E?style=flat-square)](#下载与安装)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2B%20%7C%20Linux%20%7C%20macOS%2012%2B-0B111E?style=flat-square)](#下载与安装)
 [![Tauri 2 + Rust](https://img.shields.io/badge/Built%20with-Tauri%202%20%2B%20Rust-0B111E?style=flat-square)](https://v2.tauri.app/)
 [![i18n](https://img.shields.io/badge/i18n-6%20Languages-8B5CF6?style=flat-square)](#i18n)
 
@@ -116,7 +116,9 @@
 
 ## 下载与安装
 
-从 [GitHub Releases](https://github.com/D-OneXXX/Moyu/releases/latest) 获取最新版本。当前提供 **Windows x64** 与 **Linux x86_64**；暂不提供 macOS 或 ARM64 构建。
+从 [GitHub Releases](https://github.com/D-OneXXX/Moyu/releases/latest) 获取最新版本。当前提供 **Windows x64**、**Linux x86_64** 与 **macOS 12+（Apple Silicon / Intel）**。
+
+> **安装包更名说明**：`v1.0.0` 起安装包统一命名为 **Moyu**。从 `0.21.x` 升级的用户直接安装即可自动继承原书库数据；旧版 `MangaReader` 的卸载条目可手动移除。
 
 ### Windows 10 / 11
 
@@ -145,14 +147,35 @@
 
 - 默认数据目录：`~/.local/share/com.local.manga-reader`；缓存目录：`~/.cache/com.local.manga-reader`。
 
+### macOS 12+
+
+- 提供 **Apple Silicon（arm64）** 与 **Intel（x86_64）** 两种 `.dmg`；打开后把 **`Moyu.app`** 拖入「应用程序」。
+- 应用未做 Apple Developer ID 公证，首次启动会被 Gatekeeper 拦截。二选一放行：
+  - 在「系统设置 → 隐私与安全性」底部点击「仍要打开」；或
+  - 在终端执行：
+
+    ```bash
+    xattr -cr /Applications/Moyu.app
+    open /Applications/Moyu.app
+    ```
+
+- 每个 Release 附带 `SHA256SUMS.txt`，覆盖两架构的 `.dmg` 与 `.app.tar.gz`。在下载目录执行：
+
+  ```bash
+  shasum -a 256 -c SHA256SUMS.txt
+  ```
+
+- 应用内更新使用 Tauri updater 的独立签名校验；未公证不影响更新包完整性验证。
+- 默认数据目录：`~/Library/Application Support/com.local.manga-reader`；缓存目录：`~/Library/Caches/com.local.manga-reader`。
+
 <details>
 <summary><b>默认数据与皮肤包位置（备份 / 排查用）</b></summary>
 
-| 内容 | Windows | Linux |
-| --- | --- | --- |
-| 书库数据库 `library.db` | `%APPDATA%\com.local.manga-reader` | `~/.local/share/com.local.manga-reader` |
-| 渲染 / 在线缓存 | `%LOCALAPPDATA%\com.local.manga-reader` | `~/.cache/com.local.manga-reader` |
-| `.moyuskin` 皮肤包 | `<数据目录>\skins\<skin_id>\` | `<数据目录>/skins/<skin_id>/` |
+| 内容 | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| 书库数据库 `library.db` | `%APPDATA%\com.local.manga-reader` | `~/.local/share/com.local.manga-reader` | `~/Library/Application Support/com.local.manga-reader` |
+| 渲染 / 在线缓存 | `%LOCALAPPDATA%\com.local.manga-reader` | `~/.cache/com.local.manga-reader` | `~/Library/Caches/com.local.manga-reader` |
+| `.moyuskin` 皮肤包 | `<数据目录>\skins\<skin_id>\` | `<数据目录>/skins/<skin_id>/` | `<数据目录>/skins/<skin_id>/` |
 
 `.mrbackup` 只包含净化后的书库记录、阅读进度、统计与白名单偏好，**不包含漫画原文件、图片缓存或在线请求头**。
 
@@ -186,7 +209,7 @@
 
 ## 自行构建
 
-需要 **Node.js 22+**、稳定版 Rust、Tauri 2 平台依赖；Windows 还需 WebView2。
+需要 **Node.js 22+**、稳定版 Rust、Tauri 2 平台依赖；Windows 还需 WebView2，macOS 需 Xcode Command Line Tools。
 
 ```bash
 npm ci

@@ -1,6 +1,6 @@
 [package]
 name = "manga-reader-tauri"
-version = "0.21.1"
+version = "1.0.0"
 description = "Moyu - a free desktop application for manga reading and library management (Tauri 2 + React)"
 authors = ["manga-reader"]
 license = "MIT"
@@ -81,7 +81,7 @@ pem = "4"
 if-addrs = "0.15"
 
 # Linux 专用：CLOCK_BOOTTIME（含 suspend 的单调时钟，唤醒恢复判定）。
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = "0.2"
 
 # Windows 专用：系统代理注册表读取与配对桥接签名校验。

@@ -11,13 +11,19 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::state::AppState;
 use crate::{BookInfo, ImportItemResult};
+
+/// macOS Finder 可能在 `setup` 完成前投递 `RunEvent::Opened`。先把路径
+/// 暂存在进程内，等数据库就绪后再走同一条导入链路，避免“双击启动丢书”。
+static EARLY_PATHS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+const EARLY_PATH_LIMIT: usize = 16;
 
 /// 一次文件关联/命令行直开请求。
 #[derive(Debug, Clone, Serialize)]
@@ -52,7 +58,7 @@ fn dedup_key(path: &str) -> String {
 ///
 /// - 跳过 argv[0]（可执行文件自身）；
 /// - 跳过空串与以 `-` 开头的开关参数；
-/// - 只接受**已存在的目录**或扩展名为 `.zip` / `.cbz` / `.rar` / `.cbr` 的文件（大小写不敏感）；
+/// - 只接受**已存在的目录**或扩展名为 `.zip` / `.cbz` / `.rar` / `.cbr` / `.pdf` 的文件（大小写不敏感）；
 /// - 按平台语义去重（Windows 忽略大小写，Linux/macOS 精确匹配），保留首次出现顺序。
 pub fn extract_paths(argv: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut out = Vec::new();
@@ -69,6 +75,7 @@ pub fn extract_paths(argv: impl IntoIterator<Item = String>) -> Vec<String> {
         let supported = path.is_dir()
             || (path.is_file()
                 && (crate::source::is_archive_path(path)
+                    || crate::source::is_pdf_path(path)
                     || crate::archive_convert::is_convertible_archive_path(path)));
         if !supported {
             continue;
@@ -159,7 +166,11 @@ pub fn handle_launch(app: &AppHandle, argv: Vec<String>) {
     let state = match app.try_state::<Arc<AppState>>() {
         Some(state) => state.inner().clone(),
         None => {
-            crate::logging::log_error("open_with", "setup 尚未完成，忽略本次启动路径");
+            // setup 尚未完成：先缓存，flush_early_launch 会在数据库就绪后重放。
+            if let Ok(mut queue) = EARLY_PATHS.lock() {
+                merge_early_paths(&mut queue, paths);
+            }
+            crate::logging::log_error("open_with", "setup 尚未完成，暂存本次启动路径");
             return;
         }
     };
@@ -172,6 +183,65 @@ pub fn handle_launch(app: &AppHandle, argv: Vec<String>) {
             crate::logging::log_error("open_with", &format!("发送打开请求失败：{error}"));
         }
     });
+}
+
+/// 合并早到的打开路径：按平台语义去重，超过上限时丢弃最旧的条目。
+fn merge_early_paths(existing: &mut Vec<String>, incoming: Vec<String>) {
+    for path in incoming {
+        if existing
+            .iter()
+            .any(|item| dedup_key(item) == dedup_key(&path))
+        {
+            continue;
+        }
+        existing.push(path);
+    }
+    if existing.len() > EARLY_PATH_LIMIT {
+        let overflow = existing.len() - EARLY_PATH_LIMIT;
+        existing.drain(0..overflow);
+    }
+}
+
+/// setup 完成、数据库可写后重放暂存的打开路径。
+pub fn flush_early_launch(app: &AppHandle) {
+    let pending = match EARLY_PATHS.lock() {
+        Ok(mut queue) => std::mem::take(&mut *queue),
+        Err(_) => return,
+    };
+    if pending.is_empty() {
+        return;
+    }
+    let mut argv = vec![String::new()];
+    argv.extend(pending);
+    handle_launch(app, argv);
+}
+
+/// macOS `RunEvent::Opened` 的 `file://` URL → 本地路径。
+///
+/// 非 `file://` URL（http 链接等）直接忽略；百分号编码由 `to_file_path`
+/// 解码。保留调用方顺序，大小写去重交给 [`extract_paths`] 的平台语义。
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "ios", target_os = "android")),
+    allow(dead_code)
+)]
+fn opened_urls_to_paths(urls: Vec<url::Url>) -> Vec<String> {
+    urls.into_iter()
+        .filter_map(|url| url.to_file_path().ok())
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// 处理 macOS Finder 双击 / Dock 拖入的打开事件。
+///
+/// 与命令行直开共用同一条链路：校验 → 后台导入 → 入队 → `open-with-pending`。
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "ios", target_os = "android")),
+    allow(dead_code)
+)]
+pub fn handle_opened_urls(app: &AppHandle, urls: Vec<url::Url>) {
+    let mut argv = vec![String::new()];
+    argv.extend(opened_urls_to_paths(urls));
+    handle_launch(app, argv);
 }
 
 /// 前端挂载时/收到 `open-with-pending` 后消费请求。
@@ -206,6 +276,8 @@ mod tests {
         std::fs::write(&cbr, b"rar").unwrap();
         let text = dir.join("notes.txt");
         std::fs::write(&text, b"text").unwrap();
+        let pdf = dir.join("document.PDF");
+        std::fs::write(&pdf, b"%PDF-1.7").unwrap();
         let missing = dir.join("missing.cbz");
         let folder = dir.join("pages");
         std::fs::create_dir_all(&folder).unwrap();
@@ -219,21 +291,49 @@ mod tests {
             archive.to_string_lossy().into_owned(),
             upper.to_string_lossy().into_owned(),
             cbr.to_string_lossy().into_owned(),
+            pdf.to_string_lossy().into_owned(),
             folder.to_string_lossy().into_owned(),
             archive.to_string_lossy().into_owned(),
         ];
         let paths = extract_paths(argv);
         assert_eq!(
             paths.len(),
-            4,
-            "zip/cbz/cbr/目录各一条，重复项被去掉：{paths:?}"
+            5,
+            "zip/cbz/cbr/pdf/目录各一条，重复项被去掉：{paths:?}"
         );
         assert_eq!(paths[0], archive.to_string_lossy());
         assert_eq!(paths[1], upper.to_string_lossy());
         assert_eq!(paths[2], cbr.to_string_lossy());
-        assert_eq!(paths[3], folder.to_string_lossy());
+        assert_eq!(paths[3], pdf.to_string_lossy());
+        assert_eq!(paths[4], folder.to_string_lossy());
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn opened_file_urls_are_decoded_and_non_file_urls_skipped() {
+        let with_space = std::env::temp_dir().join("Moyu Library").join("海贼王.cbz");
+        let plain = std::env::temp_dir().join("plain.rar");
+        let urls = vec![
+            url::Url::from_file_path(&with_space).unwrap(),
+            url::Url::parse("https://example.com/book.cbz").unwrap(),
+            url::Url::from_file_path(&plain).unwrap(),
+        ];
+        let paths = opened_urls_to_paths(urls);
+        assert_eq!(
+            paths,
+            vec![
+                with_space.to_string_lossy().into_owned(),
+                plain.to_string_lossy().into_owned()
+            ]
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn macos_and_linux_dedup_is_case_sensitive() {
+        assert_ne!(dedup_key("/tmp/Book.cbz"), dedup_key("/tmp/book.cbz"));
+        assert_eq!(dedup_key("/tmp/Book.cbz"), "/tmp/Book.cbz");
     }
 
     #[test]
@@ -284,5 +384,25 @@ mod tests {
         assert_eq!(request.failed, 1);
         assert_eq!(request.book.as_ref().map(|b| b.id.as_str()), Some("b1"));
         assert!(request.error_code.is_none());
+    }
+}
+
+#[cfg(test)]
+mod early_launch_tests {
+    use super::*;
+
+    #[test]
+    fn early_paths_dedupe_and_cap_the_queue() {
+        let mut queue = Vec::new();
+        merge_early_paths(
+            &mut queue,
+            vec!["a.cbz".into(), "b.cbz".into(), "a.cbz".into()],
+        );
+        assert_eq!(queue, vec!["a.cbz".to_string(), "b.cbz".to_string()]);
+        for index in 0..20 {
+            merge_early_paths(&mut queue, vec![format!("p{index}.cbz")]);
+        }
+        assert_eq!(queue.len(), EARLY_PATH_LIMIT);
+        assert_eq!(queue.last().map(String::as_str), Some("p19.cbz"));
     }
 }

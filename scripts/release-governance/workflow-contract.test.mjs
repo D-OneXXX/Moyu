@@ -205,8 +205,8 @@ test("release-candidate：候选阶段产出并回填 signature-verification.jso
     "mr-signature-evidence",
     "configured.pub",
     "--platform windows-x86_64",
-    '--out "$EVIDENCE_DIR/signature-verification.json"',
-    'gh release upload "$TAG" "$EVIDENCE_DIR/signature-verification.json" --clobber',
+    '--out "$EVIDENCE_DIR/signature-verification-windows.json"',
+    'gh release upload "$TAG" "$EVIDENCE_DIR/signature-verification-windows.json" --clobber',
   ]) {
     assert.ok(source.includes(marker), `缺少签名证据标记：${marker}`);
   }
@@ -266,7 +266,7 @@ test("候选容器：RC 记录排除治理文件（Windows 与 Linux 一致）",
   }
 });
 
-test("发布产物：SHA256SUMS 在 RC 记录前生成并被发布侧逐行核对", () => {
+test("发布产物：SHA256SUMS 在 RC 记录前合并并被发布侧逐行核对", () => {
   const cases = [
     ["release-candidate.yml", "release-publish.yml"],
     ["release-candidate-linux.yml", "release-publish-linux.yml"],
@@ -276,19 +276,14 @@ test("发布产物：SHA256SUMS 在 RC 记录前生成并被发布侧逐行核�
     const generate = steps.find(
       (step) =>
         step.run.includes("SHA256SUMS.txt") &&
-        step.run.includes('createHash("sha256")'),
+        step.run.includes("merge-sha256sums.mjs"),
     );
     const record = steps.findIndex((step) => step.name === "Build and upload RC record");
-    assert.ok(generate, `${candidate} 缺少 SHA256SUMS 生成步骤`);
+    assert.ok(generate, `${candidate} 缺少 SHA256SUMS 合并步骤`);
     assert.ok(record > 0, `${candidate} 缺少 RC record 步骤`);
     assert.ok(
       steps.indexOf(generate) < record,
-      `${candidate} 的 SHA256SUMS 必须在 RC record 之前生成`,
-    );
-    assert.match(
-      generate.run,
-      /\((?:exe\|)?deb\|rpm\|AppImage\)/,
-      `${candidate} 的摘要必须只覆盖安装包`,
+      `${candidate} 的 SHA256SUMS 必须在 RC record 之前合并`,
     );
 
     const publishSource = workflow(publish);
@@ -1078,4 +1073,53 @@ test("发布证据：qa-full 不得被参数化为半套 QA", () => {
     ["ref"],
     "qa-full 的 workflow_call 只允许 ref 输入；PR 定向 QA 只能留在 qa-l2",
   );
+});
+
+test("三端统一：产品名 Moyu、macOS 双架构与单一 vX.Y.Z Release", () => {
+  const tauri = JSON.parse(
+    fs.readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "src-tauri", "tauri.conf.json"),
+      "utf8",
+    ),
+  );
+  assert.equal(tauri.productName, "Moyu");
+  assert.equal(tauri.identifier, "com.local.manga-reader");
+  assert.equal(tauri.mainBinaryName, "manga-reader-tauri");
+
+  const mac = workflow("release-candidate-macos.yml");
+  assert.ok(mac.includes("aarch64-apple-darwin"));
+  assert.ok(mac.includes("x86_64-apple-darwin"));
+  assert.ok(mac.includes("merge-updater-manifest.mjs"));
+  assert.ok(mac.includes("merge-sha256sums.mjs"));
+  assert.ok(mac.includes("rc-record-macos.json"));
+  assert.ok(!mac.includes("-macos$"), "macOS 候选不得再使用独立后缀标签");
+
+  const unified = workflow("release-publish-unified.yml");
+  for (const marker of [
+    "rc-record.json",
+    "rc-record-linux.json",
+    "rc-record-macos.json",
+    "latest.json",
+    "latest-linux-critical.json",
+    "verify-unified-release.mjs",
+    "--draft=false",
+  ]) {
+    assert.ok(unified.includes(marker), `统一发布缺少 ${marker}`);
+  }
+
+  const overlays = [
+    "src-tauri/tauri.macos.conf.json",
+  ];
+  for (const file of overlays) {
+    const config = JSON.parse(
+      fs.readFileSync(
+        path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", file),
+        "utf8",
+      ),
+    );
+    assert.ok(config.bundle.icon.includes("icons/icon.icns"));
+    assert.ok(
+      config.plugins.updater.endpoints.every((endpoint) => endpoint.endsWith("/latest.json")),
+    );
+  }
 });

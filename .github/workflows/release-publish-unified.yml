@@ -1,0 +1,272 @@
+name: Publish release (unified)
+
+# 三端共用的唯一 vX.Y.Z Release：Windows / Linux / macOS 候选先聚合到同一个
+# Draft，本工作流确认三份 RC 记录、合并后的 latest.json、Linux 清单与
+# SHA256SUMS 全部一致后，才把 Draft 转为公开 Release。
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "待发布的统一标签（vX.Y.Z）"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-publish-unified-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Verify three platforms → publish Draft
+    runs-on: ubuntu-22.04
+    environment: release-unified
+    permissions:
+      contents: write # 仅用于公开 Draft 与发布后校验
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Checkout trusted main tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve unified release identity from Draft
+        id: identity
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if printf '%s' "$TAG" | grep -q "rehearsal"; then
+            echo "演练标签永远不得发布：$TAG" >&2
+            exit 1
+          fi
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "统一发布标签必须形如 vX.Y.Z：$TAG" >&2
+            exit 1
+          fi
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          rm -rf release-meta && mkdir -p release-meta
+          if ! gh release view "$TAG" --json isDraft,tagName,targetCommitish > release-meta/release.json 2>release-meta/release.err; then
+            echo "找不到 Release $TAG：必须先跑完三端候选并创建 Draft" >&2
+            sed -n '1,5p' release-meta/release.err >&2 || true
+            exit 1
+          fi
+          if ! gh release download "$TAG" --pattern rc-record.json --dir release-meta --clobber; then
+            echo "Draft 缺少 Windows RC 记录 rc-record.json" >&2
+            exit 1
+          fi
+          node scripts/release-governance/publish-identity.mjs \
+            --tag "$TAG" \
+            --channel windows \
+            --release-json release-meta/release.json \
+            --record release-meta/rc-record.json \
+            --out release-meta/identity.json
+          COMMIT="$(node -p 'JSON.parse(require("node:fs").readFileSync("release-meta/identity.json","utf8")).commit')"
+          VERSION="$(node -p 'JSON.parse(require("node:fs").readFileSync("release-meta/identity.json","utf8")).version')"
+          git checkout --detach "$COMMIT"
+          PACKAGE_VERSION="$(node -p "require('./package.json').version")"
+          if [ "v${PACKAGE_VERSION}" != "v${VERSION}" ]; then
+            echo "候选提交 $COMMIT 的 package.json 版本 v${PACKAGE_VERSION} 与 RC 记录 v${VERSION} 不一致" >&2
+            exit 1
+          fi
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Use current release-gate tooling from main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git checkout FETCH_HEAD -- scripts/
+          echo "发布门禁脚本已对齐 main（$(git rev-parse --short FETCH_HEAD)）"
+
+      - name: Assess publication state
+        id: state
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json isDraft > release-state.json
+          if [ "$(node -p 'JSON.parse(require("fs").readFileSync("release-state.json","utf8")).isDraft')" = "true" ]; then
+            echo "need_publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "need_publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download all Draft assets and verify unified release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+          COMMIT: ${{ steps.identity.outputs.commit }}
+          VERSION: ${{ steps.identity.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf release-assets && mkdir -p release-assets
+          gh release download "$TAG" --dir release-assets --clobber
+          node scripts/release-governance/verify-unified-release.mjs \
+            --assets-dir release-assets \
+            --tag "$TAG" \
+            --commit "$COMMIT" \
+            --version "$VERSION"
+
+      - name: Verify updater signatures for all three platforms
+        shell: bash
+        env:
+          TAG: ${{ steps.identity.outputs.tag }}
+          COMMIT: ${{ steps.identity.outputs.commit }}
+          VERSION: ${{ steps.identity.outputs.version }}
+        run: |
+          set -euo pipefail
+          node scripts/release-governance/fetch-minisign.mjs
+          rm -rf evidence && mkdir -p evidence
+          node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json","utf8"));fs.writeFileSync("evidence/configured.pub",Buffer.from(c.plugins.updater.pubkey,"base64"));'
+          verify() {
+            platform="$1"
+            artifact="$2"
+            node scripts/release-governance/verify-signature.mjs \
+              --artifact "$artifact" \
+              --signature "${artifact}.sig" \
+              --public-key evidence/configured.pub \
+              --version "$VERSION" \
+              --commit "$COMMIT" \
+              --platform "$platform" \
+              --out "evidence/signature-${platform}.json"
+          }
+          EXE="$(node scripts/release-governance/resolve-draft-asset.mjs --dir release-assets --pattern '*.exe' --label 'Windows 安装包')"
+          APPIMAGE="$(node scripts/release-governance/resolve-draft-asset.mjs --dir release-assets --pattern '*.AppImage' --label 'Linux AppImage')"
+          ARM_APP="$(node scripts/release-governance/resolve-draft-asset.mjs --dir release-assets --pattern '*aarch64.app.tar.gz' --label 'macOS arm64 更新包')"
+          X64_APP="$(node scripts/release-governance/resolve-draft-asset.mjs --dir release-assets --pattern '*x86_64.app.tar.gz' --label 'macOS x64 更新包')"
+          verify windows-x86_64 "$EXE"
+          verify linux-x86_64 "$APPIMAGE"
+          verify darwin-aarch64 "$ARM_APP"
+          verify darwin-x86_64 "$X64_APP"
+
+      - name: Enforce bilingual release notes
+        if: steps.state.outputs.need_publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json body --template '{{.body}}' > draft-release-notes.md
+          node scripts/release-governance/release-notes.mjs --check draft-release-notes.md
+          mkdir -p approved
+          cp draft-release-notes.md approved/release-notes.md
+          node -e 'const fs=require("node:fs");const {sha256File}=require("./scripts/release-governance/rc-record.mjs");fs.writeFileSync("approved/release-notes.sha256",`${sha256File("approved/release-notes.md")}\n`)'
+
+      - name: Re-check tag and Draft identity before publish
+        if: steps.state.outputs.need_publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+          COMMIT: ${{ steps.identity.outputs.commit }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json isDraft,tagName,targetCommitish > release-recheck.json
+          node scripts/release-governance/publish-identity.mjs \
+            --tag "$TAG" \
+            --channel windows \
+            --release-json release-recheck.json \
+            --record release-assets/rc-record.json \
+            --out release-recheck-identity.json
+          RECHECK_COMMIT="$(node -p 'JSON.parse(require("node:fs").readFileSync("release-recheck-identity.json","utf8")).commit')"
+          if [ "$RECHECK_COMMIT" != "$COMMIT" ]; then
+            echo "复检得到的候选提交 $RECHECK_COMMIT 与审批身份 $COMMIT 不一致，拒绝发布" >&2
+            exit 1
+          fi
+          rm -rf publish-recheck && mkdir -p publish-recheck
+          gh release download "$TAG" --dir publish-recheck --clobber
+          node -e '
+            const fs = require("node:fs");
+            const { sha256File } = require("./scripts/release-governance/rc-record.mjs");
+            for (const name of ["rc-record.json", "rc-record-linux.json", "rc-record-macos.json", "latest.json", "latest-linux-critical.json", "SHA256SUMS.txt"]) {
+              const before = sha256File(`release-assets/${name}`);
+              const after = sha256File(`publish-recheck/${name}`);
+              if (before !== after) {
+                console.error(`${name} 在校验与发布之间发生变化，拒绝发布`);
+                process.exit(1);
+              }
+            }
+          '
+          gh release view "$TAG" --json body --template '{{.body}}' > release-recheck-notes.md
+          node -e '
+            const fs = require("node:fs");
+            const { sha256File } = require("./scripts/release-governance/rc-record.mjs");
+            const before = fs.readFileSync("approved/release-notes.sha256", "utf8").trim();
+            const after = sha256File("release-recheck-notes.md");
+            if (before !== after) {
+              console.error("Release 正文在校验与发布之间发生变化，拒绝发布");
+              process.exit(1);
+            }
+          '
+          node scripts/release-governance/release-notes.mjs --check release-recheck-notes.md
+
+      - name: Publish the Draft
+        if: steps.state.outputs.need_publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --tag "$TAG" --draft=false --verify-tag \
+            --title "Moyu $TAG" --notes-file approved/release-notes.md
+
+      - name: Post-release verification
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+          COMMIT: ${{ steps.identity.outputs.commit }}
+          VERSION: ${{ steps.identity.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "false" ]; then
+            echo "发布后仍是 Draft：发布未生效" >&2
+            exit 1
+          fi
+          rm -rf published && mkdir -p published
+          gh release download "$TAG" --dir published --clobber
+          node scripts/release-governance/verify-unified-release.mjs \
+            --assets-dir published --tag "$TAG" --commit "$COMMIT" --version "$VERSION"
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json" -o published/public-latest.json
+          node scripts/verify-updater-manifest.mjs published/public-latest.json \
+            --expect-version "$VERSION" --require-platform windows-x86_64
+          node scripts/verify-updater-manifest.mjs published/public-latest.json \
+            --expect-version "$VERSION" --require-platform darwin-aarch64
+          node scripts/verify-updater-manifest.mjs published/public-latest.json \
+            --expect-version "$VERSION" --require-platform darwin-x86_64
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest-linux-critical.json" -o published/public-linux.json
+          node scripts/verify-updater-manifest.mjs published/public-linux.json \
+            --expect-version "$VERSION" --require-platform linux-x86_64
+
+      - name: Summarize publication
+        if: success()
+        shell: bash
+        env:
+          TAG: ${{ steps.identity.outputs.tag }}
+          COMMIT: ${{ steps.identity.outputs.commit }}
+        run: |
+          {
+            echo "### 发布结果（统一三端）"
+            echo ""
+            echo "- Tag: \`${TAG}\`"
+            echo "- Commit: \`${COMMIT}\`"
+            echo "- 状态：${{ steps.state.outputs.need_publish == 'true' && '本次公开' || '此前已公开（本次只复核）' }}"
+          } >> "$GITHUB_STEP_SUMMARY"

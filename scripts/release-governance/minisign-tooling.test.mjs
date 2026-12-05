@@ -45,7 +45,7 @@ test("minisign 定位必须覆盖官方包的嵌套解压布局", () => {
     fs.mkdirSync(nested, { recursive: true });
     const binary = path.join(nested, "minisign.exe");
     fs.writeFileSync(binary, "fake-minisign");
-    assert.equal(findMinisign(root), binary);
+    assert.equal(findMinisign(root, { arch: "x64", platform: "win32" }), binary);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -88,7 +88,7 @@ test("minisign 定位：必须优先宿主架构（选到 aarch64 会静默拿�
     const x64 = path.join(x64Dir, "minisign.exe");
     fs.writeFileSync(arm, "fake-minisign-arm");
     fs.writeFileSync(x64, "fake-minisign-x64");
-    assert.equal(findMinisign(root), x64);
+    assert.equal(findMinisign(root, { arch: "x64", platform: "win32" }), x64);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

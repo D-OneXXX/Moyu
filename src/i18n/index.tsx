@@ -16,6 +16,7 @@ import {
   type Locale,
 } from "./config";
 import { messages, type MessageKey } from "./locales";
+import { formatShortcutText } from "@/lib/platform";
 
 export {
   LOCALE_OPTIONS,
@@ -47,7 +48,9 @@ let activeLocale: Locale = initialLocale();
 /** Non-React callbacks (toasts, event listeners) use the active locale. */
 export function translate(key: MessageKey, vars?: TranslateVars): string {
   const table = messages[activeLocale] ?? messages["zh-CN"];
-  return fill(table[key] ?? messages["zh-CN"][key] ?? key, vars);
+  return formatShortcutText(
+    fill(table[key] ?? messages["zh-CN"][key] ?? key, vars),
+  );
 }
 
 export function currentLocale(): Locale {
@@ -130,7 +133,9 @@ export function I18nProvider({
 
   const t = useCallback(
     (key: MessageKey, vars?: TranslateVars) =>
-      fill(messages[locale][key] ?? messages["zh-CN"][key] ?? key, vars),
+      formatShortcutText(
+        fill(messages[locale][key] ?? messages["zh-CN"][key] ?? key, vars),
+      ),
     [locale],
   );
 

@@ -18,7 +18,7 @@ import { commonMessages } from "../src/i18n/messages/common.ts";
 
 /** 升级身份锚点：与安装器、Updater 共用同一组值。 */
 export const RELEASE_ANCHORS = {
-  productName: "MangaReader",
+  productName: "Moyu",
   identifier: "com.local.manga-reader",
   mainBinaryName: "manga-reader-tauri",
 };
@@ -29,16 +29,32 @@ export const BRAND_DISPLAY_NAME = "Moyu";
 /** 六语字典：品牌名必须出现在每一种语言里。 */
 export const LOCALES = ["zh-CN", "zh-TW", "en", "es", "ja", "ko"];
 
+/** 三端平台 overlay：缺失或端点漂移都会让对应客户端的更新永久 404。 */
+export const PLATFORM_SURFACE = {
+  "src-tauri/tauri.conf.json": "latest.json",
+  "src-tauri/tauri.linux.conf.json": "latest-linux-critical.json",
+  "src-tauri/tauri.macos.conf.json": "latest.json",
+};
+
 function readUtf8(relativePath) {
   return readFileSync(new URL(relativePath, import.meta.url), "utf8");
+}
+
+function readJson(relativePath) {
+  try {
+    return JSON.parse(readUtf8(`../${relativePath}`));
+  } catch {
+    return null;
+  }
 }
 
 /**
  * 校验升级身份锚点与品牌展示名。
  *
- * @param {{ localeMessages: Record<string, Record<string, string>>, tauriConfig?: unknown }} input
+ * @param {{ localeMessages: Record<string, Record<string, string>>, tauriConfig?: unknown, platformConfigs?: Record<string, unknown> }} input
  *   六语字典的运行时快照（key = 语言，value = 该语言的文案表）；
  *   `tauriConfig` 默认读取真实的 `src-tauri/tauri.conf.json`，测试可注入漂移样本。
+ *   `platformConfigs` 可整体注入三端 overlay，默认读取仓库真实文件。
  * @returns {string[]} 违规项；空数组表示全部通过。
  */
 export function collectReleaseSurfaceViolations(input) {
@@ -82,6 +98,54 @@ export function collectReleaseSurfaceViolations(input) {
     );
     for (const [key, value] of stale) {
       violations.push(`${locale} 的 ${key} 仍包含旧品牌名：${JSON.stringify(value)}`);
+    }
+  }
+
+  const platformConfigs =
+    input.platformConfigs ??
+    Object.fromEntries(
+      Object.keys(PLATFORM_SURFACE).map((file) => [
+        file,
+        file === "src-tauri/tauri.conf.json" ? tauri : readJson(file),
+      ]),
+    );
+  for (const [file, manifest] of Object.entries(PLATFORM_SURFACE)) {
+    const config = platformConfigs[file];
+    if (!config) {
+      violations.push(`缺少平台发布配置：${file}`);
+      continue;
+    }
+    const raw = JSON.stringify(config);
+    if (raw.includes("D-OneXXX/MR")) {
+      violations.push(`${file} 仍指向旧仓库 D-OneXXX/MR`);
+    }
+    const endpoints = Array.isArray(config.plugins?.updater?.endpoints)
+      ? config.plugins.updater.endpoints
+      : [];
+    const expected = `https://github.com/D-OneXXX/Moyu/releases/latest/download/${manifest}`;
+    if (!endpoints.includes(expected)) {
+      violations.push(`${file} 的 updater 端点必须为 ${expected}`);
+    }
+  }
+  const macosConfig = platformConfigs["src-tauri/tauri.macos.conf.json"];
+  if (macosConfig) {
+    const targets = Array.isArray(macosConfig.bundle?.targets)
+      ? macosConfig.bundle.targets
+      : [];
+    if (JSON.stringify(targets) !== JSON.stringify(["dmg", "app"])) {
+      violations.push(
+        `tauri.macos.conf.json 的 bundle.targets 必须为 ["dmg","app"]（当前 ${JSON.stringify(targets)}）`,
+      );
+    }
+    if (macosConfig.bundle?.macOS?.minimumSystemVersion !== "12.0") {
+      violations.push("tauri.macos.conf.json 的 macOS.minimumSystemVersion 必须为 12.0");
+    }
+    if (macosConfig.bundle?.createUpdaterArtifacts !== true) {
+      violations.push("tauri.macos.conf.json 必须启用 createUpdaterArtifacts");
+    }
+    const icons = Array.isArray(macosConfig.bundle?.icon) ? macosConfig.bundle.icon : [];
+    if (!icons.includes("icons/icon.icns")) {
+      violations.push("tauri.macos.conf.json 的 bundle.icon 必须包含 icons/icon.icns");
     }
   }
 

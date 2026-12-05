@@ -17,10 +17,12 @@ import { validateRcRecord, readJsonFile } from "./rc-record.mjs";
 
 const HEX40 = /^[0-9a-f]{40}$/;
 const LINUX_TAG = /^v(\d+\.\d+\.\d+)-linux-sec(\d+)$/;
+const MACOS_TAG = /^v(\d+\.\d+\.\d+)-macos$/;
 const TAG_PATTERNS = {
   windows: /^v(\d+\.\d+\.\d+)$/,
   linux: LINUX_TAG,
   "linux-critical": LINUX_TAG,
+  macos: MACOS_TAG,
 };
 
 /** 把 `gh release view --json isDraft,tagName,targetCommitish` 的结果转成内部状态。 */

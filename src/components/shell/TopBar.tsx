@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { BookInfo } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
+import { platformKind } from "@/lib/platform";
 import { useI18n } from "@/i18n";
 import { useTheme } from "@/features/theme/ThemeProvider";
 import { useSafeMode } from "@/features/safeMode/SafeModeContext";
@@ -54,11 +55,17 @@ export default function TopBar({
     mode === "system"
       ? t("theme.currentSystem", { theme: themeName })
       : t("theme.current", { theme: themeName });
+  // macOS 使用系统交通灯（红黄绿）覆盖在自绘标题栏上，左侧需留出避让区，
+  // 并且不再渲染自绘的窗口按钮。
+  const isMac = platformKind() === "mac";
 
   return (
     <header
       data-tauri-drag-region
-      className="relative z-40 flex h-16 w-full shrink-0 items-center px-3 sm:px-5"
+      className={cn(
+        "relative z-40 flex h-16 w-full shrink-0 items-center",
+        isMac ? "pl-20 pr-3 sm:pr-5" : "px-3 sm:px-5",
+      )}
     >
       <div className="absolute inset-0" data-tauri-drag-region />
 
@@ -191,7 +198,7 @@ export default function TopBar({
             )}
           </button>
           <div className="mx-0.5 h-6 w-px bg-border/25" />
-          <WindowControls />
+          {!isMac && <WindowControls />}
         </div>
       </div>
     </header>

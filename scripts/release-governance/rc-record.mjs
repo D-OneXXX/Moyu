@@ -57,6 +57,20 @@ export const CHANNELS = {
       "backupRestore",
     ],
   },
+  macos: {
+    id: "macos",
+    // 一条 macOS 发布同时包含 Apple Silicon 与 Intel 两架构制品；
+    // 清单平台键为 darwin-aarch64 / darwin-x86_64，记录用 universal 聚合。
+    platform: "darwin-universal",
+    tagPattern: /^v(\d+\.\d+\.\d+)-macos$/,
+    requiredChecks: [
+      "freshInstall",
+      "dataIntegrity",
+      "pdfReading",
+      "progressRestart",
+      "backupRestore",
+    ],
+  },
 };
 
 /** 治理文件（记录/摘要/安装验证回执/签名验证证据）：不是构建产物，不参与制品摘要比对。 */

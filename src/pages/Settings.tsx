@@ -50,6 +50,7 @@ import {
   type ThemeMode,
 } from "@/features/theme/ThemeProvider";
 import { cn } from "@/lib/utils";
+import { formatShortcutText } from "@/lib/platform";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -1208,7 +1209,7 @@ export default function SettingsPage() {
                       variant="secondary"
                       className="shrink-0 px-2.5 py-0.5 font-mono text-[11px]"
                     >
-                      {row.keys}
+                      {formatShortcutText(row.keys)}
                     </Badge>
                   </div>
                 ))}

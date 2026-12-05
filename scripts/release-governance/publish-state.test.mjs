@@ -120,7 +120,7 @@ test("publish-state：资产既接受字符串也接受对象，未知通道/缺
   assert.equal(state.hasPeerManifest, true);
   assert.equal(state.needHandoff, false);
 
-  assert.throws(() => assessPublicationState({ isDraft: true, channel: "macos" }), /未知发布通道/);
+  assert.throws(() => assessPublicationState({ isDraft: true, channel: "freebsd" }), /未知发布通道/);
   assert.throws(() => assessPublicationState({ channel: "windows" }), /isDraft 必须是布尔值/);
 });
 

@@ -463,9 +463,21 @@ fn boot_time_now() -> Option<Duration> {
     Some(Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn boot_time_now() -> Option<Duration> {
     None
+}
+
+/// macOS 没有 `CLOCK_BOOTTIME`：用墙钟作为“包含睡眠”的补充时钟。
+///
+/// 合盖休眠唤醒后墙钟必然大幅前进；NTP 校准/手动改时也可能跳变。
+/// 无论哪种情况，把首个 tick 当作 resume 并重置心跳都是安全方向——
+/// 只会推迟一次冻结判定，绝不会在唤醒瞬间误弹恢复窗。
+#[cfg(target_os = "macos")]
+fn boot_time_now() -> Option<Duration> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
 }
 
 /// 任一时钟出现大跳跃都视为睡眠/调试暂停，而不是 UI 冻结。
@@ -1518,6 +1530,21 @@ mod tests {
         assert!(!should_replace_main(true, true));
         assert!(should_replace_main(true, false));
         assert!(should_replace_main(false, false));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_wall_clock_is_available_for_resume_detection() {
+        // 合盖唤醒时墙钟大步前进；`boot_time_now` 必须始终可读，
+        // 否则看门狗会退回只看 Instant，可能漏掉唤醒或误判冻结。
+        let first = boot_time_now().expect("macOS wall clock must be readable");
+        std::thread::sleep(Duration::from_millis(5));
+        let second = boot_time_now().expect("macOS wall clock must be readable");
+        assert!(second >= first);
+        assert!(resume_detected(
+            Duration::from_secs(1),
+            Some(second + Duration::from_secs(3600) - first)
+        ));
     }
 
     #[test]

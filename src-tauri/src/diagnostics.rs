@@ -307,6 +307,13 @@ fn unix_mount_regex() -> &'static Regex {
     regex(&RE, r#"/mnt/[^/\s"'<>]+/?"#)
 }
 
+/// macOS 外置卷 `/Volumes/<卷名>/`：卷名常含用户名、备份硬盘名或 NAS 共享名，
+/// 与 `/mnt/` 同级折叠为 `<MOUNT>/`。
+fn macos_volumes_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    regex(&RE, r#"/Volumes/[^/\s"'<>]+/?"#)
+}
+
 const MANGA_EXTENSIONS: &str = "cbz|zip|cbr|cbt|rar|7z|pdf|jpe?g|png|webp|avif|gif|bmp";
 fn manga_pattern(body: &str) -> String {
     format!(r#"(?i){body}[^\r\n\t"'<>|?*:]*?\.(?:{MANGA_EXTENSIONS})\b"#)
@@ -552,6 +559,9 @@ pub fn sanitize_text(input: &str, redact_url_paths: bool) -> String {
         .replace_all(&redacted, "<USER_HOME>/")
         .into_owned();
     let redacted = unix_mount_regex()
+        .replace_all(&redacted, "<MOUNT>/")
+        .into_owned();
+    let redacted = macos_volumes_regex()
         .replace_all(&redacted, "<MOUNT>/")
         .into_owned();
 
@@ -1025,6 +1035,36 @@ mod tests {
         assert!(!output.contains("nas-share"), "{output}");
         assert!(!output.contains("第2话"), "{output}");
         assert!(output.contains("<MOUNT>"), "{output}");
+    }
+
+    #[test]
+    fn macos_home_and_volumes_paths_hide_user_mount_and_titles() {
+        // macOS 主目录：/Users/<user>/ 与 Linux 同级脱敏。
+        let home = sanitize_text("/Users/alice/Comics/海贼王/第01话.cbz", true);
+        assert!(
+            home.contains("<USER_HOME>/<MANGA_DIR>/<MANGA_FILE>.cbz"),
+            "{home}"
+        );
+        for leaked in ["alice", "Comics", "海贼王", "第01话"] {
+            assert!(!home.contains(leaked), "{leaked} leaked in {home}");
+        }
+
+        // 外置卷：卷名（可能含用户名/硬盘名）折叠为 <MOUNT>。
+        let volume = sanitize_text(
+            "无法读取 /Volumes/Alice-Backup/manga/进击的巨人 第1卷.rar",
+            true,
+        );
+        assert!(!volume.contains("Alice-Backup"), "{volume}");
+        assert!(!volume.contains("进击的巨人"), "{volume}");
+        assert!(
+            volume.contains("<MOUNT>/<MANGA_DIR>/<MANGA_FILE>.rar"),
+            "{volume}"
+        );
+
+        // 无扩展名的卷目录也不能泄露卷名。
+        let folder = sanitize_text("打开失败 /Volumes/Time Machine Backups/Comics", false);
+        assert!(!folder.contains("Time Machine"), "{folder}");
+        assert!(folder.contains("<MOUNT>/"), "{folder}");
     }
 
     #[test]

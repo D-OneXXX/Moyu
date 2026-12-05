@@ -19,3 +19,19 @@ export function platformKind(): PlatformKind {
 export function isLinuxPlatform(): boolean {
   return platformKind() === "linux";
 }
+
+/** 展示层修饰键标签：macOS 使用 ⌘，其余平台使用 Ctrl。 */
+export function modKeyLabel(): string {
+  return platformKind() === "mac" ? "⌘" : "Ctrl";
+}
+
+/**
+ * 把用户可见文案中的 `Ctrl/Cmd`、`Ctrl` 快捷键写法换成当前平台标签。
+ * 仅用于展示，不参与键位判断（判断一律同时接受 ctrlKey 与 metaKey）。
+ */
+export function formatShortcutText(text: string): string {
+  if (!text.includes("Ctrl")) return text;
+  return text
+    .replace(/Ctrl\s*\/\s*Cmd/g, modKeyLabel())
+    .replace(/\bCtrl\b/g, modKeyLabel());
+}

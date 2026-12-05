@@ -1588,10 +1588,19 @@ fn system_dirs() -> Vec<PathBuf> {
     }
     #[cfg(not(windows))]
     {
-        for path in [
+        let paths = vec![
             "/usr", "/etc", "/var", "/opt", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/dev",
             "/proc", "/sys", "/run",
-        ] {
+        ];
+        // macOS 的用户临时目录位于 /var/folders 下，且 /var 是指向
+        // /private/var 的系统别名；把 /var 当系统目录会让测试与用户
+        // 临时目录里的书源全部被误判为 path-unsafe。
+        #[cfg(target_os = "macos")]
+        let paths = paths
+            .into_iter()
+            .filter(|path| *path != "/var")
+            .collect::<Vec<_>>();
+        for path in paths {
             dirs.push(PathBuf::from(path));
         }
     }

@@ -40,6 +40,7 @@ export type BreadcrumbKind =
   | "navigation"
   | "readerMode"
   | "archiveImport"
+  | "demoImport"
   | "folderImport"
   | "fileOpen"
   | "relocateBook"

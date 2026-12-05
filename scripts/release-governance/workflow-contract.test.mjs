@@ -266,6 +266,40 @@ test("候选容器：RC 记录排除治理文件（Windows 与 Linux 一致）",
   }
 });
 
+test("发布产物：SHA256SUMS 在 RC 记录前生成并被发布侧逐行核对", () => {
+  const cases = [
+    ["release-candidate.yml", "release-publish.yml"],
+    ["release-candidate-linux.yml", "release-publish-linux.yml"],
+  ];
+  for (const [candidate, publish] of cases) {
+    const steps = parseSteps(workflow(candidate));
+    const generate = steps.find(
+      (step) =>
+        step.run.includes("SHA256SUMS.txt") &&
+        step.run.includes('createHash("sha256")'),
+    );
+    const record = steps.findIndex((step) => step.name === "Build and upload RC record");
+    assert.ok(generate, `${candidate} 缺少 SHA256SUMS 生成步骤`);
+    assert.ok(record > 0, `${candidate} 缺少 RC record 步骤`);
+    assert.ok(
+      steps.indexOf(generate) < record,
+      `${candidate} 的 SHA256SUMS 必须在 RC record 之前生成`,
+    );
+    assert.match(
+      generate.run,
+      /\((?:exe\|)?deb\|rpm\|AppImage\)/,
+      `${candidate} 的摘要必须只覆盖安装包`,
+    );
+
+    const publishSource = workflow(publish);
+    assert.ok(publishSource.includes("SHA256SUMS.txt"), `${publish} 未发布摘要文件`);
+    assert.ok(
+      publishSource.includes("digestDirectory"),
+      `${publish} 发布前必须逐行核对安装包摘要`,
+    );
+  }
+});
+
 test("发布接力：只从已公开且非预发布的 Release 携带另一通道清单", () => {
   for (const name of ["release-publish.yml", "release-publish-linux.yml"]) {
     const source = workflow(name);

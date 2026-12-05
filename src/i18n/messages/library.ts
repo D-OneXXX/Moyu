@@ -42,6 +42,9 @@ const zhCN = {
   "library.emptyLibrary":
     "书架还是空的——拖入 cbz/zip/pdf 或文件夹，或点「添加书籍」",
   "library.dragHint": "也可以直接把 zip / cbz / pdf 或文件夹拖进窗口导入",
+  "library.demoButton": "加载内置演示漫画体验",
+  "library.demoLoading": "正在加载演示漫画…",
+  "library.demoLoaded": "已加载演示漫画《{title}》",
   "library.cardHint":
     "单击封面查看详情，双击或 Shift+Enter 开始阅读；右键封面可移除或删除源文件。",
   "library.selected": "已选",
@@ -165,6 +168,9 @@ const zhTW: LibraryMessages = {
   "library.emptyLibrary":
     "書架還是空的——拖入 cbz/zip/pdf 或資料夾，或點「新增書籍」",
   "library.dragHint": "也可以直接把 zip / cbz / pdf 或資料夾拖進視窗匯入",
+  "library.demoButton": "載入內建示範漫畫體驗",
+  "library.demoLoading": "正在載入示範漫畫…",
+  "library.demoLoaded": "已載入示範漫畫《{title}》",
   "library.cardHint":
     "按一下封面查看詳情，連按兩下或 Shift+Enter 開始閱讀；在封面上按右鍵可移除或刪除來源檔案。",
   "library.selected": "已選",
@@ -289,6 +295,9 @@ const en: LibraryMessages = {
     "The shelf is empty — drop cbz/zip/pdf files or a folder, or click “Add books”",
   "library.dragHint":
     "You can also drag zip / cbz / pdf files or folders into the window to import",
+  "library.demoButton": "Try the built-in demo comic",
+  "library.demoLoading": "Loading demo comic…",
+  "library.demoLoaded": "Demo comic loaded: {title}",
   "library.cardHint":
     "Click a cover for details, double-click or press Shift+Enter to read; right-click a cover to remove or delete the source.",
   "library.selected": "selected",
@@ -425,6 +434,9 @@ const es: LibraryMessages = {
     "La estantería está vacía: arrastra cbz/zip/pdf o una carpeta, o pulsa «Añadir libros»",
   "library.dragHint":
     "También puedes arrastrar archivos zip / cbz / pdf o carpetas a la ventana para importarlos",
+  "library.demoButton": "Probar el cómic de demostración integrado",
+  "library.demoLoading": "Cargando cómic de demostración…",
+  "library.demoLoaded": "Cómic de demostración cargado: {title}",
   "library.cardHint":
     "Haz clic en una portada para ver los detalles; doble clic o Mayús+Intro para leer; clic derecho para quitar o eliminar el origen.",
   "library.selected": "seleccionados",
@@ -563,6 +575,9 @@ const ja: LibraryMessages = {
     "書架は空です。cbz/zip/pdf やフォルダーをドロップするか、「本を追加」をクリックしてください",
   "library.dragHint":
     "zip / cbz / pdf ファイルやフォルダーをウィンドウにドラッグして読み込むこともできます",
+  "library.demoButton": "内蔵デモ漫画を試す",
+  "library.demoLoading": "デモ漫画を読み込み中…",
+  "library.demoLoaded": "デモ漫画を読み込みました：{title}",
   "library.cardHint":
     "表紙をクリックで詳細、ダブルクリックまたは Shift+Enter で読書開始。表紙を右クリックすると記録の削除やソースの削除ができます。",
   "library.selected": "選択中",
@@ -700,6 +715,9 @@ const ko: LibraryMessages = {
     "책장이 비어 있습니다. cbz/zip/pdf 또는 폴더를 끌어다 놓거나 “책 추가”를 누르세요",
   "library.dragHint":
     "zip / cbz / pdf 파일이나 폴더를 창으로 끌어다 놓아 가져올 수도 있습니다",
+  "library.demoButton": "내장 데모 만화 체험하기",
+  "library.demoLoading": "데모 만화 불러오는 중…",
+  "library.demoLoaded": "데모 만화를 불러왔습니다: {title}",
   "library.cardHint":
     "표지를 클릭하면 상세 정보, 더블 클릭 또는 Shift+Enter로 읽기 시작, 표지를 마우스 오른쪽 버튼으로 클릭하면 기록을 제거하거나 원본을 삭제할 수 있습니다.",
   "library.selected": "선택됨",

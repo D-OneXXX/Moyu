@@ -31,6 +31,7 @@ const ACTION_KEYS: Record<string, MessageKey> = {
   navigation: "diagnostics.actionKind.navigation",
   readerMode: "diagnostics.actionKind.readerMode",
   archiveImport: "diagnostics.actionKind.archiveImport",
+  demoImport: "diagnostics.actionKind.demoImport",
   folderImport: "diagnostics.actionKind.folderImport",
   fileOpen: "diagnostics.actionKind.fileOpen",
   relocateBook: "diagnostics.actionKind.relocateBook",

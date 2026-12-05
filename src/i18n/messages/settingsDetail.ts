@@ -50,7 +50,7 @@ const zhCN = {
   "settings.skin.createAction": "生成并应用皮肤",
   "settings.skin.creating": "正在生成…",
   "settings.skin.createDone": "自制皮肤已创建并应用",
-  "settings.skin.defaultName": "极简（默认）",
+  "settings.skin.defaultName": "默认 · 极简",
   "settings.skin.defaultDescription": "0px 边距，全屏铺满，零额外开销。",
   "settings.skin.inkName": "纸墨画廊",
   "settings.skin.inkDescription":
@@ -162,7 +162,7 @@ const zhTW = {
   "settings.skin.createAction": "產生並套用皮膚",
   "settings.skin.creating": "正在產生…",
   "settings.skin.createDone": "自製皮膚已建立並套用",
-  "settings.skin.defaultName": "極簡（預設）",
+  "settings.skin.defaultName": "預設 · 極簡",
   "settings.skin.defaultDescription": "0px 邊距，全螢幕鋪滿，零額外開銷。",
   "settings.skin.inkName": "紙墨畫廊",
   "settings.skin.inkDescription":
@@ -275,7 +275,7 @@ const en = {
   "settings.skin.createAction": "Create and apply",
   "settings.skin.creating": "Creating…",
   "settings.skin.createDone": "Custom skin created and applied",
-  "settings.skin.defaultName": "Minimal (default)",
+  "settings.skin.defaultName": "Default · Minimal",
   "settings.skin.defaultDescription": "0px inset, fullscreen, no extra cost.",
   "settings.skin.inkName": "Ink Gallery",
   "settings.skin.inkDescription":
@@ -394,7 +394,7 @@ const es = {
   "settings.skin.createAction": "Crear y aplicar",
   "settings.skin.creating": "Creando…",
   "settings.skin.createDone": "Piel creada y aplicada",
-  "settings.skin.defaultName": "Mínimo (predeterminado)",
+  "settings.skin.defaultName": "Predeterminado · Mínimo",
   "settings.skin.defaultDescription":
     "0 px de margen, pantalla completa, sin coste extra.",
   "settings.skin.inkName": "Galería de tinta",
@@ -516,7 +516,7 @@ const ja = {
   "settings.skin.createAction": "作成して適用",
   "settings.skin.creating": "作成中…",
   "settings.skin.createDone": "自作スキンを作成して適用しました",
-  "settings.skin.defaultName": "ミニマル（既定）",
+  "settings.skin.defaultName": "既定 · ミニマル",
   "settings.skin.defaultDescription": "余白 0px、全画面、追加コストなし。",
   "settings.skin.inkName": "紙墨ギャラリー",
   "settings.skin.inkDescription":
@@ -634,7 +634,7 @@ const ko = {
   "settings.skin.createAction": "만들고 적용",
   "settings.skin.creating": "만드는 중…",
   "settings.skin.createDone": "사용자 스킨을 만들고 적용했습니다",
-  "settings.skin.defaultName": "미니멀(기본)",
+  "settings.skin.defaultName": "기본 · 미니멀",
   "settings.skin.defaultDescription": "여백 0px, 전체 화면, 추가 비용 없음.",
   "settings.skin.inkName": "종이와 먹 갤러리",
   "settings.skin.inkDescription":

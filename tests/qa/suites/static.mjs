@@ -1496,6 +1496,7 @@ export function checkReleaseSurface(root, report) {
     'gh release view "$TAG" --json isDraft',
     // 发布正文可由维护者随候选写入，避免公开占位文本。
     "release_notes",
+    "SHA256SUMS.txt",
   ]) {
     if (!windowsCandidateText.includes(marker)) {
       errors.push(`release-candidate.yml 的 steps 缺少 ${marker}`);
@@ -1527,6 +1528,7 @@ export function checkReleaseSurface(root, report) {
     "--draft=false",
     "verify-updater-manifest.mjs",
     "latest-linux-critical.json",
+    "SHA256SUMS.txt",
   ]) {
     if (!windowsPublishText.includes(marker)) {
       errors.push(`release-publish.yml 的 steps 缺少 ${marker}`);
@@ -1561,6 +1563,7 @@ export function checkReleaseSurface(root, report) {
     "verify-updater-manifest.mjs",
     "release-notes.mjs",
     "release_notes",
+    "SHA256SUMS.txt",
   ]) {
     if (!linuxCandidateText.includes(marker)) {
       errors.push(`release-candidate-linux.yml 的 steps 缺少 ${marker}`);
@@ -1589,6 +1592,7 @@ export function checkReleaseSurface(root, report) {
     "--draft=false",
     "verify-updater-manifest.mjs",
     "linux-x86_64",
+    "SHA256SUMS.txt",
   ]) {
     if (!linuxPublishText.includes(marker)) {
       errors.push(`release-publish-linux.yml 的 steps 缺少 ${marker}`);

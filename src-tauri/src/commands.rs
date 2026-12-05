@@ -465,7 +465,7 @@ fn title_for(path: &Path) -> String {
     }
 }
 
-fn converted_root_for(db_path: &Path) -> PathBuf {
+pub(crate) fn converted_root_for(db_path: &Path) -> PathBuf {
     db_path
         .parent()
         .map(|parent| parent.join("converted"))
@@ -4754,6 +4754,14 @@ fn is_protected_source_path(
 ///   一律拒绝。
 ///
 /// 该函数同时用于 `.mrbackup` 恢复过滤，避免恶意备份把宽目录或其祖先伪装成书籍。
+/// The built-in demo archive is the only app-data file allowed as a book
+/// source. Everything else under the data/cache roots stays protected.
+fn is_demo_sample_path(canon: &Path) -> bool {
+    crate::data_dir()
+        .ok()
+        .is_some_and(|root| crate::demo::is_demo_sample_path(canon, &root))
+}
+
 pub(crate) fn is_safe_library_source_path(path: &Path) -> bool {
     if !path.is_absolute() {
         return false;
@@ -4771,6 +4779,9 @@ pub(crate) fn is_safe_library_source_path(path: &Path) -> bool {
     }
     if canon.parent().is_none() {
         return false;
+    }
+    if is_demo_sample_path(&canon) {
+        return true;
     }
     if is_protected_source_path(
         &canon,

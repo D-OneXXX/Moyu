@@ -19,6 +19,11 @@ fn generate_pdf_assets() {
         .join("..")
         .join("node_modules")
         .join("pdfjs-dist");
+    if !package_root.is_dir() {
+        panic!(
+            "Missing node_modules/pdfjs-dist; please run 'npm ci' in repository root before building Rust targets."
+        );
+    }
     let target = out_dir.join("pdf_assets.rs");
 
     let mut entries: Vec<(String, String, &'static str)> = Vec::new();

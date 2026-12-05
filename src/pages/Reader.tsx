@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -31,6 +38,7 @@ import { Badge } from "../components/ui/badge";
 import { Input } from "../components/ui/input";
 import { ScrollArea } from "../components/ui/scroll-area";
 import { Slider } from "../components/ui/slider";
+import { Switch } from "../components/ui/switch";
 import {
   Dialog,
   DialogContent,
@@ -57,6 +65,16 @@ import {
   type SpreadOptions,
 } from "../components/Reader/spread";
 import { READER_SHORTCUTS } from "../components/Reader/shortcuts";
+import {
+  BRIGHTNESS_MAX,
+  BRIGHTNESS_MIN,
+  CONTRAST_MAX,
+  CONTRAST_MIN,
+  navStep,
+  readerFilterCss,
+  wheelPageStep,
+  type ReaderFilterPreset,
+} from "../components/Reader/display";
 import WebtoonView, { type WebtoonHandle } from "../components/Reader/Webtoon";
 import ReaderHudTop from "../components/Reader/ReaderHudTop";
 import ReaderDock from "../components/Reader/ReaderDock";
@@ -223,18 +241,64 @@ interface ReaderPrefs {
    * （RTL 封面单页=日漫惯例，LTR 从 [0,1] 起对）。
    */
   cover: boolean | null;
+  /** 只作用于页图的护眼预设。 */
+  filter: ReaderFilterPreset;
+  brightness: number;
+  contrast: number;
+  /** 键盘/滚轮翻页方向反转（不改变阅读方向本身）。 */
+  invertNav: boolean;
 }
 
+const READER_FILTER_PRESETS: ReaderFilterPreset[] = [
+  "default",
+  "warm",
+  "night",
+];
+
 function loadPrefs(): ReaderPrefs {
+  const fallback: ReaderPrefs = {
+    mode: "single",
+    dir: "rtl",
+    cover: null,
+    filter: "default",
+    brightness: 100,
+    contrast: 100,
+    invertNav: false,
+  };
   try {
     const mode =
       localStorage.getItem("mr-reader-mode") === "double" ? "double" : "single";
     const dir = localStorage.getItem("mr-reader-dir") === "ltr" ? "ltr" : "rtl";
     const rawCover = localStorage.getItem("mr-reader-cover");
     const cover = rawCover === "1" ? true : rawCover === "0" ? false : null;
-    return { mode: mode as PageMode, dir: dir as Direction, cover };
+    const rawFilter = localStorage.getItem("mr-reader-filter");
+    const filter: ReaderFilterPreset =
+      rawFilter === "warm" || rawFilter === "night" ? rawFilter : "default";
+    const clamp = (raw: string | null, min: number, max: number) => {
+      const value = raw === null ? NaN : Number(raw);
+      return Number.isFinite(value)
+        ? Math.max(min, Math.min(max, Math.round(value)))
+        : 100;
+    };
+    return {
+      mode: mode as PageMode,
+      dir: dir as Direction,
+      cover,
+      filter,
+      brightness: clamp(
+        localStorage.getItem("mr-reader-brightness"),
+        BRIGHTNESS_MIN,
+        BRIGHTNESS_MAX,
+      ),
+      contrast: clamp(
+        localStorage.getItem("mr-reader-contrast"),
+        CONTRAST_MIN,
+        CONTRAST_MAX,
+      ),
+      invertNav: localStorage.getItem("mr-reader-invert-nav") === "1",
+    };
   } catch {
-    return { mode: "single", dir: "rtl", cover: null };
+    return fallback;
   }
 }
 
@@ -1042,10 +1106,25 @@ export default function Reader() {
       // 封面偏移只在用户显式切换后落盘（null = 跟随方向默认，不写键）。
       if (prefs.cover === null) localStorage.removeItem("mr-reader-cover");
       else localStorage.setItem("mr-reader-cover", prefs.cover ? "1" : "0");
+      localStorage.setItem("mr-reader-filter", prefs.filter);
+      localStorage.setItem("mr-reader-invert-nav", prefs.invertNav ? "1" : "0");
     } catch {
       /* ignore */
     }
-  }, [prefs]);
+  }, [prefs.mode, prefs.dir, prefs.cover, prefs.filter, prefs.invertNav]);
+
+  // 滑杆拖动会高频更新；150ms 防抖避免 localStorage 抖动。
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem("mr-reader-brightness", String(prefs.brightness));
+        localStorage.setItem("mr-reader-contrast", String(prefs.contrast));
+      } catch {
+        /* ignore */
+      }
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [prefs.brightness, prefs.contrast]);
 
   /* ---------- double 模式逐页尺寸（宽页独占判定） ----------
      本地书只读每页 256KB 头部（后端 LRU 缓存），在线书读清单尺寸；
@@ -1387,7 +1466,9 @@ export default function Reader() {
       // 此时不再额外 go()，否则一次空格翻两页。
       const onBtn =
         el instanceof HTMLButtonElement || el instanceof HTMLDivElement;
-      const fwd = e.key === "ArrowLeft" ? t.dir === "rtl" : t.dir === "ltr";
+      const baseForward =
+        e.key === "ArrowLeft" ? t.dir === "rtl" : t.dir === "ltr";
+      const fwd = navStep(baseForward, prefs.invertNav) === 1;
       switch (e.key) {
         case "ArrowLeft":
         case "ArrowRight": {
@@ -1399,15 +1480,17 @@ export default function Reader() {
           go(fwd ? 1 : -1);
           break;
         }
-        case " ":
+        case " ": {
           if (onBtn && el instanceof HTMLButtonElement) break;
           e.preventDefault();
-          if (showNextChapter && !e.shiftKey) {
+          const step = navStep(!e.shiftKey, prefs.invertNav);
+          if (showNextChapter && step === 1) {
             void goNextChapter();
             break;
           }
-          go(e.shiftKey ? -1 : 1);
+          go(step);
           break;
+        }
         case "f":
         case "F":
           toggleMode();
@@ -1461,6 +1544,7 @@ export default function Reader() {
       goNextChapter,
       ws,
       tabsMenuOpen,
+      prefs.invertNav,
     ],
   );
 
@@ -1509,6 +1593,7 @@ export default function Reader() {
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef({ dist: 0, mid: { x: 0, y: 0 } });
   const tap = useRef({ x: 0, y: 0, t: 0, id: -1 });
+  const lastWheelTurn = useRef(0);
 
   const zoomAt = useCallback((cx: number, cy: number, factor: number) => {
     const el = canvasRef.current;
@@ -1535,13 +1620,36 @@ export default function Reader() {
         if (e.ctrlKey || e.metaKey) e.preventDefault();
         return;
       }
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0025));
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0025));
+        return;
+      }
+      // 普通滚轮：分页翻页；放大时优先在画面内滚动，避免误翻页。
+      const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      const now = Date.now();
+      const step = wheelPageStep({
+        deltaY: delta,
+        zoom,
+        canScrollVertically: zoom > 1,
+        invert: prefs.invertNav,
+        lastTurnAt: lastWheelTurn.current,
+        now,
+      });
+      if (step !== 0) {
+        lastWheelTurn.current = now;
+        e.preventDefault();
+        go(step);
+        return;
+      }
+      if (zoom > 1 && Math.abs(delta) >= 12) {
+        e.preventDefault();
+        setPan((p) => ({ ...p, y: p.y - delta }));
+      }
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [zoomAt]);
+  }, [go, prefs.invertNav, zoom, zoomAt]);
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (trackRef.current.mode === "webtoon") return; // 条漫滚动容器自管
@@ -1930,6 +2038,12 @@ export default function Reader() {
     mode === "webtoon" ? new Set([wtProgress.page]) : new Set(spread);
   // spreadFor 已是视觉左→右顺序，DOM 顺序即视觉顺序，不再翻转。
   const ordered = spread;
+  const pageFilter = readerFilterCss(
+    prefs.filter,
+    prefs.brightness,
+    prefs.contrast,
+  );
+  const canvasStyle = { "--mr-page-filter": pageFilter } as CSSProperties;
 
   const commitPageJump = () => {
     const requested = Number(jumpPage);
@@ -1973,6 +2087,7 @@ export default function Reader() {
           "reader-canvas",
           mode === "webtoon" && "reader-canvas-webtoon",
         )}
+        style={canvasStyle}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endPointer}
@@ -2059,6 +2174,7 @@ export default function Reader() {
             startPage={page}
             restorePct={restorePct}
             widthPct={wtWidth}
+            invertNav={prefs.invertNav}
             onWidthChange={applyWtWidth}
             onProgress={commitWt}
             onTap={tapToggle}
@@ -2416,7 +2532,7 @@ export default function Reader() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 px-5 py-4">
+          <div className="max-h-[calc(100vh-8rem)] space-y-4 overflow-y-auto px-5 py-4">
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-medium text-muted-foreground">
                 {t("reader.mode.group")}
@@ -2674,6 +2790,136 @@ export default function Reader() {
                 </Button>
               </div>
             )}
+
+            <div
+              className="space-y-2.5 rounded-xl border border-border/60 bg-background/40 p-3"
+              data-testid="reader-filter-settings"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-xs font-semibold">
+                    {t("reader.filter.title")}
+                  </span>
+                  <p className="mt-0.5 text-[10.5px] leading-4 text-muted-foreground">
+                    {t("reader.filter.hint")}
+                  </p>
+                </div>
+                <SlidersHorizontal
+                  className="mt-0.5 size-3.5 shrink-0 text-primary"
+                  aria-hidden
+                />
+              </div>
+              <div
+                className="flex flex-wrap gap-1.5"
+                role="group"
+                aria-label={t("reader.filter.title")}
+              >
+                {READER_FILTER_PRESETS.map((key) => (
+                  <Button
+                    key={key}
+                    type="button"
+                    variant={
+                      prefs.filter === key ? "pill-primary" : "pill-ghost"
+                    }
+                    size="pill-sm"
+                    aria-pressed={prefs.filter === key}
+                    data-testid={`reader-filter-${key}`}
+                    onClick={() =>
+                      setPrefs((p) => ({ ...p, filter: key }))
+                    }
+                    className="h-8 whitespace-nowrap px-2.5 text-[11px]"
+                  >
+                    {t(("reader.filter." + key) as MessageKey)}
+                  </Button>
+                ))}
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-muted-foreground">
+                    {t("reader.filter.brightness")}
+                  </span>
+                  <span className="mono text-[11px] tabular-nums text-foreground">
+                    {prefs.brightness}%
+                  </span>
+                </div>
+                <Slider
+                  value={[prefs.brightness]}
+                  min={BRIGHTNESS_MIN}
+                  max={BRIGHTNESS_MAX}
+                  step={1}
+                  aria-label={t("reader.filter.brightness")}
+                  getAriaLabel={() => t("reader.filter.brightness")}
+                  onValueChange={(value) =>
+                    setPrefs((p) => ({
+                      ...p,
+                      brightness: Math.round(sliderNumber(value)),
+                    }))
+                  }
+                  className="[&_[data-slot=slider-track]]:h-1.5 [&_[data-slot=slider-thumb]]:size-4"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-muted-foreground">
+                    {t("reader.filter.contrast")}
+                  </span>
+                  <span className="mono text-[11px] tabular-nums text-foreground">
+                    {prefs.contrast}%
+                  </span>
+                </div>
+                <Slider
+                  value={[prefs.contrast]}
+                  min={CONTRAST_MIN}
+                  max={CONTRAST_MAX}
+                  step={1}
+                  aria-label={t("reader.filter.contrast")}
+                  getAriaLabel={() => t("reader.filter.contrast")}
+                  onValueChange={(value) =>
+                    setPrefs((p) => ({
+                      ...p,
+                      contrast: Math.round(sliderNumber(value)),
+                    }))
+                  }
+                  className="[&_[data-slot=slider-track]]:h-1.5 [&_[data-slot=slider-thumb]]:size-4"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {t("reader.filter.invert")}
+                  </span>
+                  <p className="mt-0.5 text-[10.5px] leading-4 text-muted-foreground">
+                    {t("reader.filter.invertHint")}
+                  </p>
+                </div>
+                <Switch
+                  checked={prefs.invertNav}
+                  onCheckedChange={(checked) =>
+                    setPrefs((p) => ({ ...p, invertNav: Boolean(checked) }))
+                  }
+                  aria-label={t("reader.filter.invert")}
+                  data-testid="reader-invert-nav"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="pill"
+                size="pill-sm"
+                className="w-full"
+                data-testid="reader-filter-reset"
+                onClick={() =>
+                  setPrefs((p) => ({
+                    ...p,
+                    filter: "default",
+                    brightness: 100,
+                    contrast: 100,
+                  }))
+                }
+              >
+                <RotateCcw className="size-3.5" />
+                {t("reader.filter.reset")}
+              </Button>
+            </div>
 
             {!webtoonAllowed && (
               <p className="flex items-start gap-2 rounded-xl border border-border/60 bg-muted/40 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">

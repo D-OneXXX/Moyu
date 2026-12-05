@@ -60,6 +60,7 @@ export default function BookCard({
   const loadedRef = useRef("");
   const isSeries = !!book.seriesId && (seriesCount ?? 1) > 1;
   const missing = book.missing;
+  const isPdf = book.format === "pdf";
 
   useEffect(() => () => window.clearTimeout(clickTimer.current), []);
 
@@ -92,7 +93,6 @@ export default function BookCard({
     loadedRef.current = book.id;
     setCover(null);
     setCoverLoading(true);
-    const isPdf = book.format === "pdf";
     const finish = (dataUrl: string | null) => {
       if (!alive) return;
       settled = true;
@@ -320,6 +320,15 @@ export default function BookCard({
           >
             <Layers />
             <span className="min-w-0 truncate">{seriesLabel}</span>
+          </Badge>
+        )}
+
+        {isPdf && !missing && (
+          <Badge
+            variant="default"
+            className="absolute bottom-2 right-2 z-10 shrink-0 whitespace-nowrap px-2 py-0.5 text-[10px] font-bold tracking-wide shadow-hard-sm"
+          >
+            PDF
           </Badge>
         )}
 

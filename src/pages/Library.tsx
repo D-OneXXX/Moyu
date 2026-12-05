@@ -219,6 +219,7 @@ export default function LibraryPage() {
 
   // 多选 + 右键菜单 + 删除确认
   const [selectMode, setSelectMode] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const [ctxMenu, setCtxMenu] = useState<CtxMenuState | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<BookInfo[] | null>(null);
@@ -774,6 +775,21 @@ export default function LibraryPage() {
     [findBook, nav, openRelocate],
   );
 
+  const onLoadDemo = useCallback(async () => {
+    if (demoLoading) return;
+    setDemoLoading(true);
+    try {
+      const book = await api.importDemoBook();
+      recordBreadcrumb("demoImport");
+      toast(t("library.demoLoaded", { title: book.title }));
+      setDemoLoading(false);
+      openReader(book.id);
+    } catch (e) {
+      toastErr("import_demo_book", e);
+      setDemoLoading(false);
+    }
+  }, [demoLoading, openReader, t]);
+
   const onRelocated = useCallback(
     (updated: BookInfo) => {
       const previousId = relocatingBook?.id;
@@ -1166,24 +1182,26 @@ export default function LibraryPage() {
         />
       </header>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <LibraryFilters
-          sourceFilter={sourceFilter}
-          onSourceFilterChange={setSourceFilter}
-          readingFilter={readingFilter}
-          onReadingFilterChange={setReadingFilter}
-          groupSeries={groupSeries}
-          onGroupSeriesChange={setGroupSeries}
-          sortMode={sortMode}
-          onSortModeChange={setSortMode}
-          favoriteOnly={favoriteOnly}
-          onFavoriteOnlyChange={setFavoriteOnly}
-          tags={tags}
-          tagId={tagFilter}
-          onTagIdChange={setTagFilter}
-          onManageTags={() => setTagManagerOpen(true)}
-        />
-        <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="mt-4 flex items-start gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <LibraryFilters
+            sourceFilter={sourceFilter}
+            onSourceFilterChange={setSourceFilter}
+            readingFilter={readingFilter}
+            onReadingFilterChange={setReadingFilter}
+            groupSeries={groupSeries}
+            onGroupSeriesChange={setGroupSeries}
+            sortMode={sortMode}
+            onSortModeChange={setSortMode}
+            favoriteOnly={favoriteOnly}
+            onFavoriteOnlyChange={setFavoriteOnly}
+            tags={tags}
+            tagId={tagFilter}
+            onTagIdChange={setTagFilter}
+            onManageTags={() => setTagManagerOpen(true)}
+          />
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2 pt-2 text-xs text-muted-foreground">
           {loading ? (
             <Loader2 className="size-3.5 animate-spin" aria-hidden />
           ) : null}
@@ -1218,7 +1236,28 @@ export default function LibraryPage() {
         ) : visibleBooks.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border bg-card/60 px-6 py-10 text-center shadow-hard-sm">
             <PixelPet mode="empty" message={emptyMessage} />
-            {/* 空状态不再重复渲染导入按钮：顶栏右侧是唯一导入入口。 */}
+            {/* 空状态不再重复渲染导入按钮：顶栏右侧是唯一导入入口。
+                内置演示漫画不占用导入入口配额，点击后直接进入阅读器。 */}
+            {books.length === 0 && query.trim() === "" ? (
+              <Button
+                type="button"
+                variant="pill-primary"
+                size="pill-sm"
+                className="mt-4 whitespace-nowrap"
+                data-testid="load-demo-book"
+                disabled={demoLoading}
+                onClick={() => void onLoadDemo()}
+              >
+                {demoLoading ? (
+                  <Loader2 className="animate-spin" />
+                ) : (
+                  <BookOpen />
+                )}
+                {demoLoading
+                  ? t("library.demoLoading")
+                  : t("library.demoButton")}
+              </Button>
+            ) : null}
             <p className="mt-4 text-xs text-muted-foreground">
               {t("library.dragHint")}
             </p>

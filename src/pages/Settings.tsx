@@ -35,6 +35,7 @@ import {
   api,
   type Dashboard,
   type MemoryStats,
+  type StorageBreakdown,
   type Settings,
 } from "@/lib/tauri";
 import {
@@ -226,6 +227,17 @@ function formatMb(bytes: number, locale: string): string {
   }).format(safe / 1048576)} MB`;
 }
 
+/** 目录明细：小体积用 KB，其余沿用 MB（均走 Intl.NumberFormat）。 */
+function formatBytes(bytes: number, locale: string): string {
+  const safe = Number.isFinite(bytes) && bytes >= 0 ? bytes : 0;
+  if (safe < 1024 * 1024) {
+    return `${new Intl.NumberFormat(locale, {
+      maximumFractionDigits: 0,
+    }).format(Math.round(safe / 1024))} KB`;
+  }
+  return formatMb(safe, locale);
+}
+
 /** 占用条的刻度上限：至少一个预算，在线原图超出时按总量放大，避免溢出裁剪。 */
 function cacheBarScale(render: number, online: number, limit: number): number {
   const total = Math.max(0, render) + Math.max(0, online);
@@ -304,6 +316,11 @@ export default function SettingsPage() {
   const [sessionActive, setSessionActive] = useState(false);
   const [clearingTemp, setClearingTemp] = useState(false);
   const [clearingOnline, setClearingOnline] = useState(false);
+  const [breakdown, setBreakdown] = useState<StorageBreakdown | null>(null);
+  const [breakdownLoading, setBreakdownLoading] = useState(false);
+  const [clearingOrphans, setClearingOrphans] = useState(false);
+  const [clearingBrowserTemp, setClearingBrowserTemp] = useState(false);
+  const [confirmBrowserTemp, setConfirmBrowserTemp] = useState(false);
   /** 代理来源：system = 跟随系统探测填入；manual = 手动输入。 */
   const [proxySource, setProxySource] = useState<"system" | "manual">(
     "manual",
@@ -562,6 +579,21 @@ export default function SettingsPage() {
     }
   }, []);
 
+  const refreshBreakdown = useCallback(async () => {
+    setBreakdownLoading(true);
+    try {
+      setBreakdown(await api.getStorageBreakdown());
+    } catch {
+      setBreakdown(null);
+    } finally {
+      setBreakdownLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshBreakdown();
+  }, [refreshBreakdown]);
+
   const onThemeChange = (next: ThemeMode) => {
     // setMode 立即改 <html data-theme> 并写入 localStorage 与数据库。
     setMode(next);
@@ -773,6 +805,45 @@ export default function SettingsPage() {
     }
   };
 
+  const onClearOrphans = async () => {
+    if (clearingOrphans) return;
+    setClearingOrphans(true);
+    try {
+      const result = await api.clearOrphanCaches();
+      toast(
+        t("settings.storage.orphanCleared", {
+          size: formatBytes(result.bytesFreed, locale),
+          files: formatNumber(result.files),
+        }),
+      );
+      await Promise.all([refreshMemory(), refreshBreakdown()]);
+    } catch (e) {
+      toastErr("clear_orphan_caches", e);
+    } finally {
+      setClearingOrphans(false);
+    }
+  };
+
+  /** 只删浏览器 HTTP/媒体缓存；后端先关窗，登录态与 Cookie 保留。 */
+  const onClearBrowserTemp = async () => {
+    if (clearingBrowserTemp) return;
+    setClearingBrowserTemp(true);
+    try {
+      const result = await api.clearBrowserTempCache();
+      toast(
+        t("settings.storage.browserTempCleared", {
+          size: formatBytes(result.bytesFreed, locale),
+          files: formatNumber(result.files),
+        }),
+      );
+      await refreshBreakdown();
+    } catch (e) {
+      toastErr("clear_browser_temp_cache", e);
+    } finally {
+      setClearingBrowserTemp(false);
+    }
+  };
+
   /** 请求头存储模式：切换后立即重新落盘。 */
   const onSessionModeChange = (memoryOnly: boolean) => {
     sessionHeadersRef.current = memoryOnly;
@@ -827,6 +898,57 @@ export default function SettingsPage() {
   const onlineCacheLarge = Boolean(
     mem && mem.onlineCacheBytes > ONLINE_CACHE_HINT_BYTES,
   );
+  const storageRows = [
+    {
+      key: "render",
+      label: t("settings.storage.render"),
+      bytes: breakdown?.renderCacheBytes ?? null,
+      files: breakdown?.renderCacheFiles ?? null,
+      warn: false,
+    },
+    {
+      key: "online",
+      label: t("settings.storage.online"),
+      bytes: breakdown?.onlineCacheBytes ?? null,
+      files: breakdown?.onlineCacheFiles ?? null,
+      warn: false,
+    },
+    {
+      key: "orphan",
+      label: t("settings.storage.orphan"),
+      bytes: breakdown?.orphanOnlineCacheBytes ?? null,
+      files: breakdown?.orphanOnlineCacheFiles ?? null,
+      warn: (breakdown?.orphanOnlineCacheBytes ?? 0) > 0,
+    },
+    {
+      key: "profile",
+      label: t("settings.storage.browserProfile"),
+      bytes: breakdown?.browserProfileBytes ?? null,
+      files: breakdown?.browserProfileFiles ?? null,
+      warn: false,
+    },
+    {
+      key: "downloads",
+      label: t("settings.storage.downloads"),
+      bytes: breakdown?.downloadsBytes ?? null,
+      files: breakdown?.downloadsFiles ?? null,
+      warn: false,
+    },
+    {
+      key: "converted",
+      label: t("settings.storage.converted"),
+      bytes: breakdown?.convertedBytes ?? null,
+      files: breakdown?.convertedFiles ?? null,
+      warn: false,
+    },
+    {
+      key: "skins",
+      label: t("settings.storage.skins"),
+      bytes: breakdown?.skinsBytes ?? null,
+      files: breakdown?.skinsFiles ?? null,
+      warn: false,
+    },
+  ];
   const diskBudgetMb = Number.isFinite(form.diskCacheBudgetMb)
     ? Math.min(10240, Math.max(500, form.diskCacheBudgetMb))
     : 2048;
@@ -1595,6 +1717,112 @@ export default function SettingsPage() {
                 ) : null}
               </div>
 
+              <div
+                className="space-y-2 rounded-lg border border-border/60 bg-card/40 p-3"
+                data-testid="storage-breakdown"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold">
+                      {t("settings.storage.title")}
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                      {t("settings.storage.description")}
+                    </p>
+                  </div>
+                  {breakdownLoading ? (
+                    <Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin text-muted-foreground" />
+                  ) : null}
+                </div>
+                <div className="space-y-1">
+                  {storageRows.map((row) => (
+                    <div
+                      key={row.key}
+                      className="flex items-center justify-between gap-2 text-[11px] leading-5"
+                      data-testid={`storage-row-${row.key}`}
+                    >
+                      <span
+                        className={cn(
+                          "min-w-0 truncate",
+                          row.warn
+                            ? "font-semibold text-warning"
+                            : "text-muted-foreground",
+                        )}
+                      >
+                        {row.label}
+                      </span>
+                      <span className="shrink-0 font-mono tabular-nums text-foreground">
+                        {row.bytes === null
+                          ? "—"
+                          : formatBytes(row.bytes, locale)}
+                        <span className="ml-1 text-muted-foreground">
+                          ·{" "}
+                          {row.files === null
+                            ? "—"
+                            : t("settings.storage.files", {
+                                count: formatNumber(row.files),
+                              })}
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {breakdown && breakdown.orphanOnlineCacheBytes > 0 ? (
+                  <p className="text-[11px] leading-4 text-muted-foreground">
+                    {t("settings.storage.orphanHint")}
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant={
+                      breakdown && breakdown.orphanOnlineCacheBytes > 0
+                        ? "pill-primary"
+                        : "pill"
+                    }
+                    size="pill-sm"
+                    className="shrink-0 whitespace-nowrap"
+                    data-testid="clear-orphan-cache"
+                    disabled={
+                      !breakdown ||
+                      breakdown.orphanOnlineCacheBytes === 0 ||
+                      clearingOrphans
+                    }
+                    onClick={() => void onClearOrphans()}
+                  >
+                    {clearingOrphans ? (
+                      <Loader2 className="animate-spin" />
+                    ) : (
+                      <Trash2 />
+                    )}
+                    {clearingOrphans
+                      ? t("settings.storage.clearingOrphan")
+                      : t("settings.storage.clearOrphan")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="pill"
+                    size="pill-sm"
+                    className="shrink-0 whitespace-nowrap"
+                    data-testid="clear-browser-temp-cache"
+                    disabled={clearingBrowserTemp}
+                    onClick={() => setConfirmBrowserTemp(true)}
+                  >
+                    {clearingBrowserTemp ? (
+                      <Loader2 className="animate-spin" />
+                    ) : (
+                      <Trash2 />
+                    )}
+                    {clearingBrowserTemp
+                      ? t("settings.storage.clearingBrowserTemp")
+                      : t("settings.storage.browserTemp")}
+                  </Button>
+                </div>
+                <p className="text-[11px] leading-4 text-muted-foreground">
+                  {t("settings.storage.browserTempHint")}
+                </p>
+              </div>
+
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Label htmlFor="disk-cache-budget">
@@ -1681,6 +1909,19 @@ export default function SettingsPage() {
                 onEnable={() => enableFeature("backup")}
               />
             )}
+            {confirmBrowserTemp ? (
+              <ConfirmDialog
+                title={t("settings.storage.browserTempConfirmTitle")}
+                message={t("settings.storage.browserTempConfirmBody")}
+                confirmText={t("settings.storage.browserTempConfirmAction")}
+                tone="primary"
+                onConfirm={() => {
+                  setConfirmBrowserTemp(false);
+                  void onClearBrowserTemp();
+                }}
+                onCancel={() => setConfirmBrowserTemp(false)}
+              />
+            ) : null}
           </TabsContent>
 
           {/* ---------------------------------------------------------------- 隐私 */}

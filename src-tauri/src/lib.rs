@@ -9,6 +9,7 @@ pub mod cache;
 mod cache_health;
 mod commands;
 pub mod db;
+mod demo;
 pub mod diagnostics;
 pub mod disk_cache;
 mod features;
@@ -29,6 +30,7 @@ mod security;
 pub mod skin;
 pub mod source;
 mod state;
+mod storage_gc;
 mod system_proxy;
 mod tray;
 pub mod update;
@@ -801,6 +803,10 @@ pub fn run() {
             commands::clear_thumbnail_cache,
             commands::clear_temp_cache,
             commands::clear_online_cache,
+            storage_gc::get_storage_breakdown,
+            storage_gc::clear_orphan_caches,
+            storage_gc::clear_browser_temp_cache,
+            demo::import_demo_book,
             commands::get_webtoon_layout,
             commands::get_webtoon_tile,
             commands::get_memory_stats,
@@ -1071,6 +1077,21 @@ mod data_dir_tests {
         for rejected in ["", "   ", "data", "./tmp", "../data"] {
             assert_eq!(data_dir_override(rejected), None, "{rejected:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod build_script_tests {
+    const BUILD_RS: &str = include_str!("../build.rs");
+
+    #[test]
+    fn missing_pdfjs_dependency_has_actionable_hint() {
+        assert!(
+            BUILD_RS.contains(
+                "Missing node_modules/pdfjs-dist; please run 'npm ci' in repository root before building Rust targets."
+            ),
+            "build.rs 必须给出可操作的缺依赖提示"
+        );
     }
 }
 

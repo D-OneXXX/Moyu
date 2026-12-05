@@ -298,6 +298,15 @@ const KEY_RULES: Record<string, Rule> = {
   "mr-reader-cover": flagRule("双页封面偏移"),
   // 条漫阅读宽度：钳制区间对齐 pages/Reader.tsx 的 WT_MIN_WIDTH(50) / WT_MAX_WIDTH(150)。
   "mr-reader-wt-width": numberRule(50, 150, "条漫阅读宽度"),
+  // 阅读器画面滤镜（只作用于页图，不影响 HUD）。
+  "mr-reader-filter": enumRule(
+    ["default", "warm", "night"],
+    "阅读器画面预设",
+  ),
+  "mr-reader-brightness": numberRule(70, 120, "阅读器画面亮度"),
+  "mr-reader-contrast": numberRule(85, 125, "阅读器画面对比度"),
+  // 键盘/滚轮翻页方向反转。
+  "mr-reader-invert-nav": flagRule("阅读器翻页方向反转"),
   // 更早期的宽度键名，同一套钳制区间。
   "mr-wt-width": numberRule(50, 150, "条漫阅读宽度"),
   // 隐私弹窗确认标记：内容任意，但长度有上限（正常形如 "2026-10:0"）。

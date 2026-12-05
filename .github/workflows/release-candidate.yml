@@ -333,6 +333,35 @@ jobs:
           node scripts/verify-updater-manifest.mjs "$MANIFEST" \
             --require-platform windows-x86_64
 
+      # 安装包摘要：只覆盖 exe/deb/rpm/AppImage，排除 .sig、latest.json 与 nsis.zip。
+      # 必须在 RC record 之前上传，使摘要文件本身被 rc-record 绑定。
+      - name: Generate SHA256SUMS for installer assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const crypto = require("node:crypto");
+            const dir = "candidate";
+            const re = /\.(exe|deb|rpm|AppImage)$/;
+            const names = fs.readdirSync(dir).filter((n) => re.test(n)).sort();
+            if (names.length === 0) {
+              console.error("没有安装包可计算摘要");
+              process.exit(1);
+            }
+            const lines = names.map((name) => {
+              const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, name))).digest("hex");
+              return `${hash}  ${name}`;
+            });
+            fs.writeFileSync("SHA256SUMS.txt", lines.join("\n") + "\n");
+          '
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --clobber
+
       # ---------- 只创建 Draft：绝不公开发布 ----------
       - name: Build and upload RC record
         shell: bash

@@ -45,6 +45,8 @@ interface Props {
   restorePct: number;
   /** 条漫阅读宽度（视口宽度的百分比，50..150）。 */
   widthPct: number;
+  /** 反转键盘/滚轮滚动方向（习惯向上滚到下一页的用户）。 */
+  invertNav?: boolean;
   /** 宽度变更（Ctrl+滚轮 / 双指捏合 / 设置滑杆）。 */
   onWidthChange: (pct: number) => void;
   /** 滚动进度提交（组件内 400ms 节流 + 卸载时立即）。 */
@@ -163,6 +165,7 @@ const WebtoonView = memo(function WebtoonView({
   startPage,
   restorePct,
   widthPct,
+  invertNav = false,
   onWidthChange,
   onProgress,
   onTap,
@@ -857,6 +860,7 @@ const WebtoonView = memo(function WebtoonView({
         return;
       }
       const step = el.clientHeight * 0.85;
+      const sign = invertNav ? -1 : 1;
       const handled = (fn: () => void) => {
         e.preventDefault();
         e.stopPropagation();
@@ -873,16 +877,16 @@ const WebtoonView = memo(function WebtoonView({
         case "PageDown":
         case "ArrowDown":
         case "ArrowRight":
-          handled(() => el.scrollBy({ top: step, behavior: "auto" }));
+          handled(() => el.scrollBy({ top: step * sign, behavior: "auto" }));
           break;
         case "PageUp":
         case "ArrowUp":
         case "ArrowLeft":
-          handled(() => el.scrollBy({ top: -step, behavior: "auto" }));
+          handled(() => el.scrollBy({ top: -step * sign, behavior: "auto" }));
           break;
       }
     },
-    [],
+    [invertNav],
   );
 
   const webtoonShortcuts = useMemo(() => {
@@ -911,7 +915,15 @@ const WebtoonView = memo(function WebtoonView({
     const el = scrollerRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return; // 普通滚轮交给浏览器
+      if (!e.ctrlKey && !e.metaKey) {
+        // 普通滚轮默认交给浏览器；开启反转时接管为反向滚动。
+        if (!invertNav) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+        el.scrollTop -= delta;
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       const factor = Math.exp(-e.deltaY * 0.0025);
@@ -924,7 +936,7 @@ const WebtoonView = memo(function WebtoonView({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [onWidthChange]);
+  }, [invertNav, onWidthChange]);
 
   /* ---------- 跳转句柄（进度条点击 / 目录跳页 / 前后翻动） ---------- */
   useImperativeHandle(

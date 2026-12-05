@@ -103,6 +103,14 @@
   -webkit-user-drag: none;
   border-radius: 2px;
   box-shadow: 0 8px 48px rgba(0, 0, 0, 0.55);
+  /* 护眼滤镜只作用于页图；HUD/Dock/弹层在 .reader-portal，不受影响。 */
+  filter: var(--mr-page-filter, none);
+}
+
+/* 双页拼合必须是真正的零中缝：圆角与阴影只保留在单页/独占场景。 */
+.reader-double:not(.solo):not(.solo-center) > .reader-cell .reader-img {
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .reader-center {
@@ -204,6 +212,7 @@
   object-fit: fill;
   -webkit-user-drag: none;
   user-select: none;
+  filter: var(--mr-page-filter, none);
 }
 .webtoon-tile-fail {
   width: 100%;

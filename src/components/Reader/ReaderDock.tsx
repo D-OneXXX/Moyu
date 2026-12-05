@@ -114,8 +114,17 @@ export default function ReaderDock({
   pageLabel,
 }: Props) {
   const { t } = useI18n();
-  const PrevIcon = dir === "rtl" ? ChevronRight : ChevronLeft;
-  const NextIcon = dir === "rtl" ? ChevronLeft : ChevronRight;
+  // 视觉位置固定：左侧按钮恒为向左，右侧按钮恒为向右。
+  // 阅读方向只交换“上一页/下一页”的动作、禁用态与文案，不翻转图标。
+  const LeftIcon = ChevronLeft;
+  const RightIcon = ChevronRight;
+  const rtl = dir === "rtl";
+  const leftAction = rtl ? onNext : onPrev;
+  const rightAction = rtl ? onPrev : onNext;
+  const leftDisabled = rtl ? !canNext : !canPrev;
+  const rightDisabled = rtl ? !canPrev : !canNext;
+  const leftLabel = t(rtl ? "reader.nav.next" : "reader.nav.prev");
+  const rightLabel = t(rtl ? "reader.nav.prev" : "reader.nav.next");
 
   return (
     <div
@@ -130,12 +139,12 @@ export default function ReaderDock({
         <Button
           variant="pill-ghost"
           size="icon"
-          onClick={onPrev}
-          disabled={!canPrev}
-          aria-label={t("reader.nav.prev")}
-          title={t("reader.nav.prev")}
+          onClick={leftAction}
+          disabled={leftDisabled}
+          aria-label={leftLabel}
+          title={leftLabel}
         >
-          <PrevIcon className="size-4.5" />
+          <LeftIcon className="size-4.5" />
         </Button>
         <Button
           variant="pill-ghost"
@@ -249,12 +258,12 @@ export default function ReaderDock({
         <Button
           variant="pill-ghost"
           size="icon"
-          onClick={onNext}
-          disabled={!canNext}
-          aria-label={t("reader.nav.next")}
-          title={t("reader.nav.next")}
+          onClick={rightAction}
+          disabled={rightDisabled}
+          aria-label={rightLabel}
+          title={rightLabel}
         >
-          <NextIcon className="size-4.5" />
+          <RightIcon className="size-4.5" />
         </Button>
 
         <span className="mx-0.5 h-5 w-px shrink-0 bg-border/60" aria-hidden />

@@ -349,6 +349,34 @@ export interface ClearOnlineCacheResult {
   books: number;
 }
 
+/** `get_storage_breakdown`：各目录占用（只含字节数与文件数，不含路径）。 */
+export interface StorageBreakdown {
+  renderCacheBytes: number;
+  renderCacheFiles: number;
+  onlineCacheBytes: number;
+  onlineCacheFiles: number;
+  orphanOnlineCacheBytes: number;
+  orphanOnlineCacheFiles: number;
+  orphanOnlineCacheDirs: number;
+  browserProfileBytes: number;
+  browserProfileFiles: number;
+  downloadsBytes: number;
+  downloadsFiles: number;
+  convertedBytes: number;
+  convertedFiles: number;
+  skinsBytes: number;
+  skinsFiles: number;
+}
+
+/** 孤儿缓存 / 浏览器临时缓存清理结果。 */
+export interface ReclaimResult {
+  bytesFreed: number;
+  files: number;
+  dirs: number;
+  /** 仅孤儿清理会删除 `.part` 半成品。 */
+  partFiles: number;
+}
+
 export interface Settings {
   theme: string;
   /** 内存缓存预算（MB）。 */
@@ -569,6 +597,14 @@ export const api = {
   // 只清理在线原图：keepUnread=true 保留未读完且 30 天内打开过的书。
   clearOnlineCache: (keepUnread: boolean) =>
     invoke<ClearOnlineCacheResult>("clear_online_cache", { keepUnread }),
+  // 存储明细与孤儿/浏览器临时缓存 GC（不返回本地路径）。
+  getStorageBreakdown: () =>
+    invoke<StorageBreakdown>("get_storage_breakdown"),
+  clearOrphanCaches: () => invoke<ReclaimResult>("clear_orphan_caches"),
+  clearBrowserTempCache: () =>
+    invoke<ReclaimResult>("clear_browser_temp_cache"),
+  // 内置无版权演示漫画：幂等导入并返回书库记录。
+  importDemoBook: () => invoke<BookInfo>("import_demo_book"),
   getMemoryStats: () => invoke<MemoryStats>("get_memory_stats"),
   getDashboard: () => invoke<Dashboard>("get_dashboard"),
   // 逐日阅读页数：bookId=null 全局；Some(id) 只看该书。days 1..365。

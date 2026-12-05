@@ -158,6 +158,26 @@ jobs:
             --manifest draft-assets/latest-linux-critical.json \
             --platform linux-x86_64 \
             "${ALLOW_EXTRA[@]}"
+          # SHA256SUMS.txt 已由 RC record 绑定；这里再逐行核对内容，
+          # 防止审批后替换安装包却保留旧摘要。
+          node -e '
+            const fs = require("node:fs");
+            const { digestDirectory } = require("./scripts/release-governance/rc-record.mjs");
+            const dir = "draft-assets";
+            const digest = digestDirectory(dir);
+            const lines = fs.readFileSync(dir + "/SHA256SUMS.txt", "utf8").trim().split("\n").filter(Boolean);
+            if (lines.length === 0) {
+              console.error("SHA256SUMS.txt 为空");
+              process.exit(1);
+            }
+            for (const line of lines) {
+              const match = /^([0-9a-f]{64})  (.+)$/.exec(line);
+              if (!match || digest.get(match[2]) !== match[1]) {
+                console.error("校验和不匹配：" + line);
+                process.exit(1);
+              }
+            }
+          '
           # 固化审批时看到的两份治理文件；发布前复检必须与这份快照逐字节一致。
           rm -rf approved && mkdir -p approved
           cp draft-assets/rc-record.json draft-assets/install-verification.json approved/

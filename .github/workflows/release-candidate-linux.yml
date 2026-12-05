@@ -291,6 +291,31 @@ jobs:
             --expect-version "${{ steps.identity.outputs.version }}" \
             --require-platform linux-x86_64
 
+      # 安装包摘要：只覆盖 deb/rpm/AppImage，排除 .sig 与最新清单。
+      # 必须写入 candidate/，随下方通配上传进入 Draft，并在 RC record 之前生成。
+      - name: Generate SHA256SUMS for installer assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const crypto = require("node:crypto");
+            const dir = "candidate";
+            const re = /\.(deb|rpm|AppImage)$/;
+            const names = fs.readdirSync(dir).filter((n) => re.test(n)).sort();
+            if (names.length === 0) {
+              console.error("没有安装包可计算摘要");
+              process.exit(1);
+            }
+            const lines = names.map((name) => {
+              const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, name))).digest("hex");
+              return `${hash}  ${name}`;
+            });
+            fs.writeFileSync(path.join(dir, "SHA256SUMS.txt"), lines.join("\n") + "\n");
+          '
+          cat candidate/SHA256SUMS.txt
+
       # 非空输入先按强制结构校验（英文完整版在前、简体中文在后、3–5 条更新、
       # 不含内部工程细节），不合格直接失败，不让不合规文案进 Draft。
       # ---------- 写入前复检 ----------

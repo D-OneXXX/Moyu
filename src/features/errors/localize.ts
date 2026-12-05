@@ -11,6 +11,10 @@ const CJK = /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/;
 const STABLE_ERROR_CODES: ReadonlyArray<{ code: string; key: string }> = [
   { code: "feature-disabled", key: "error.featureDisabled" },
   { code: "cache-clear-failed", key: "error.cacheClearFailed" },
+  { code: "storage-breakdown-failed", key: "error.storageBreakdownFailed" },
+  { code: "orphan-cache-clear-failed", key: "error.orphanCacheClearFailed" },
+  { code: "browser-temp-clear-failed", key: "error.browserTempClearFailed" },
+  { code: "demo-import-failed", key: "error.demoImportFailed" },
   { code: "safe-mode-unavailable", key: "error.safeModeUnavailable" },
   { code: "blocking-task-failed", key: "error.blockingTaskFailed" },
   { code: "archive-disguised-rar", key: "error.archiveDisguisedRar" },

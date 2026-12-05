@@ -689,6 +689,17 @@ pub fn online_cache_clear_candidates(
     Ok(ids)
 }
 
+/// 未软删书籍的 id 列表（按 id 排序）。供存储孤儿判定使用，不含路径/标题。
+pub fn live_book_ids(conn: &Connection) -> Result<Vec<String>, BackendError> {
+    let mut stmt = conn.prepare("SELECT id FROM books WHERE removed=0 ORDER BY id")?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+    let mut ids = Vec::new();
+    for row in rows {
+        ids.push(row?);
+    }
+    Ok(ids)
+}
+
 /// 只更新在线书的 `meta_json`（`source_type <> 'local'`）。
 ///
 /// **不得**复用 [`upsert_online_book`]：那条路径会把 `last_opened_at` 改成

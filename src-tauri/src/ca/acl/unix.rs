@@ -20,6 +20,16 @@ fn reject_symlink_ancestors(path: &Path) -> CaResult<()> {
         match fs::symlink_metadata(&candidate) {
             Ok(meta) => {
                 if meta.file_type().is_symlink() {
+                    // macOS ships root-owned aliases such as /var -> /private/var
+                    // and /tmp -> /private/tmp. They are part of the trusted
+                    // system prefix, so temp-directory fixtures and normal
+                    // user paths remain usable. User-created links stay
+                    // rejected because they are never owned by root.
+                    #[cfg(target_os = "macos")]
+                    if meta.uid() == 0 {
+                        current = candidate.parent().map(Path::to_path_buf);
+                        continue;
+                    }
                     return Err(CaError::AclVerification("reparse point in CA path"));
                 }
             }
@@ -33,15 +43,16 @@ fn reject_symlink_ancestors(path: &Path) -> CaResult<()> {
 
 /// Effective UID of the current process.
 ///
-/// `libc` is only a dependency for the Linux target in this crate, so any
-/// other Unix target fails closed instead of pretending the owner matches.
+/// `libc` is only a dependency for the Linux and macOS targets in this crate,
+/// so any other Unix target fails closed instead of pretending the owner
+/// matches.
 fn effective_uid() -> CaResult<u32> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         // SAFETY: geteuid has no preconditions and cannot fail.
         Ok(unsafe { libc::geteuid() })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         Err(CaError::AclVerification(
             "effective uid unavailable on this unix target",
@@ -88,7 +99,7 @@ pub(crate) fn write_private_file(path: &Path, bytes: &[u8], readonly: bool) -> C
     let mode = if readonly { 0o400 } else { 0o600 };
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true).mode(mode);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         opts.custom_flags(libc::O_NOFOLLOW);
     }

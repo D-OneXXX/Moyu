@@ -1,0 +1,375 @@
+name: Release candidate (macOS)
+
+# macOS 发布候选：只落成 **Draft**，公开由 release-publish-macos.yml 完成。
+# 一条 macOS Release 同时产出 Apple Silicon 与 Intel 两套 .dmg / .app.tar.gz，
+# 更新清单 latest-macos.json 的两个平台键都必须绑定各自的签名。
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "候选标签（vX.Y.Z-macos）。标签必须指向候选提交"
+        required: true
+        type: string
+      source_commit:
+        description: "候选的完整 40 位 main 提交 SHA，必须与 QA 证据一致"
+        required: true
+        type: string
+      qa_run_id:
+        description: "qa-full 的 run id（必须成功，且 headSha 等于候选提交）"
+        required: true
+        type: string
+      release_notes:
+        description: "必填：双语 Release Notes，英文完整版在前、简体中文在后、3–5 条更新"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-candidate-macos-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    name: Build signed macOS candidate → Draft
+    runs-on: macos-15
+    environment: release-macos
+    permissions:
+      contents: write # 仅用于创建 Draft 与上传候选制品
+    steps:
+      - name: Checkout trusted main tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Validate requested candidate commit
+        id: candidate_ref
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CANDIDATE_TAG: ${{ inputs.tag }}
+          CANDIDATE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          mkdir -p "$RUNNER_TEMP/candidate-gate"
+          cp scripts/release-governance/{candidate-evidence,candidate-identity,release-guard}.mjs "$RUNNER_TEMP/candidate-gate/"
+          node "$RUNNER_TEMP/candidate-gate/candidate-evidence.mjs"
+          echo "commit=$CANDIDATE_COMMIT" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout verified candidate commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.candidate_ref.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Enable Node.js dependency cache
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Resolve candidate identity
+        id: identity
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          EXPECTED_COMMIT: ${{ steps.candidate_ref.outputs.commit }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-macos$'; then
+            echo "macOS 通道标签必须形如 vX.Y.Z-macos：$TAG" >&2
+            exit 1
+          fi
+          VERSION="$(node -p "require('./package.json').version")"
+          BASE="$(printf '%s' "$TAG" | sed -E 's/-macos$//')"
+          if [ "v${VERSION}" != "$BASE" ]; then
+            echo "标签 $TAG 的基础版本与 package.json v${VERSION} 不一致" >&2
+            exit 1
+          fi
+          COMMIT="$(git rev-parse HEAD)"
+          if [ "$COMMIT" != "$EXPECTED_COMMIT" ]; then
+            echo "候选检出提交与验证的提交不一致" >&2
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$COMMIT" origin/main; then
+            echo "候选 Commit $COMMIT 不在 main 上，拒绝作为发布候选" >&2
+            exit 1
+          fi
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse to touch a published release
+        id: release_guard
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+        run: |
+          set -euo pipefail
+          WORKDIR="${RUNNER_TEMP:-$(node -p 'require("os").tmpdir()')}"
+          mkdir -p "$WORKDIR"
+          OUT_FILE="$WORKDIR/mr-release-guard-out-$$.txt"
+          ERR_FILE="$WORKDIR/mr-release-guard-err-$$.txt"
+          : >"$OUT_FILE"
+          : >"$ERR_FILE"
+          trap 'status=$?; rm -f "$OUT_FILE" "$ERR_FILE" 2>/dev/null || true; exit $status' EXIT
+          set +e
+          gh release view "$TAG" --json isDraft --jq .isDraft >"$OUT_FILE" 2>"$ERR_FILE"
+          STATUS=$?
+          set -e
+          STATE="$(node scripts/release-governance/release-guard.mjs \
+            --status "$STATUS" --stdout-file "$OUT_FILE" --stderr-file "$ERR_FILE" --tag "$TAG")"
+          case "$STATE" in
+            draft) echo "Draft 已存在，复用：$TAG" ;;
+            missing) echo "确认 Release 不存在，候选流程将创建 Draft：$TAG" ;;
+            *) echo "release-guard 返回未知状态：$STATE；拒绝继续" >&2; exit 1 ;;
+          esac
+          echo "state=$STATE" >> "$GITHUB_OUTPUT"
+
+      - name: Validate and resolve bilingual release notes
+        id: notes
+        shell: bash
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: node scripts/release-governance/release-notes.mjs
+
+      - name: Verify QA evidence run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          QA_RUN_ID: ${{ inputs.qa_run_id }}
+        run: |
+          set -euo pipefail
+          RUN_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${QA_RUN_ID}")"
+          CONCLUSION="$(printf '%s' "$RUN_JSON" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).conclusion')"
+          HEAD_SHA="$(printf '%s' "$RUN_JSON" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).head_sha')"
+          WORKFLOW_PATH="$(printf '%s' "$RUN_JSON" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).path')"
+          EVENT="$(printf '%s' "$RUN_JSON" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).event')"
+          if [ "$WORKFLOW_PATH" != ".github/workflows/qa-full.yml" ] || [ "$EVENT" != "workflow_dispatch" ]; then
+            echo "QA run ${QA_RUN_ID} 不是手动触发的正式完整 QA 工作流" >&2
+            exit 1
+          fi
+          if [ "$CONCLUSION" != "success" ]; then
+            echo "QA run ${QA_RUN_ID} 结论为 ${CONCLUSION}，不是成功" >&2
+            exit 1
+          fi
+          if [ "$HEAD_SHA" != "${{ steps.identity.outputs.commit }}" ]; then
+            echo "QA run ${QA_RUN_ID} 的 headSha=${HEAD_SHA} 与候选提交不一致" >&2
+            exit 1
+          fi
+          echo "QA 证据绑定成功：run=${QA_RUN_ID} headSha=${HEAD_SHA}"
+
+      - name: Local gates
+        run: |
+          npm run version:check
+          npm run test:version
+          npm run test:governance
+          npm run test:fixtures
+          npm run test:release
+          npm run format:check
+          npx tsc --noEmit
+          npm run build
+          cargo test --lib --manifest-path src-tauri/Cargo.toml
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Build signed macOS bundles (arm64 + x86_64)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            npm run tauri -- build \
+              --config src-tauri/tauri.macos.conf.json \
+              --target "$target" \
+              --bundles app,dmg
+          done
+
+      - name: Generate and collect candidate artifacts
+        id: artifacts
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.identity.outputs.tag }}
+          VERSION: ${{ steps.identity.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p candidate
+          for pair in "aarch64-apple-darwin:aarch64" "x86_64-apple-darwin:x86_64"; do
+            target="${pair%%:*}"
+            slug="${pair#*:}"
+            base="src-tauri/target/${target}/release/bundle"
+            dmg="$(node -e 'const fs=require("fs");const p=process.argv[1];const files=fs.readdirSync(p).filter(n=>n.endsWith(".dmg"));if(files.length!==1){console.error("DMG 数量异常: "+files.join(","));process.exit(1)}process.stdout.write(files[0])' "$base/dmg")"
+            archive="$(node -e 'const fs=require("fs");const p=process.argv[1];const files=fs.readdirSync(p).filter(n=>n.endsWith(".app.tar.gz"));if(files.length!==1){console.error("app.tar.gz 数量异常: "+files.join(","));process.exit(1)}process.stdout.write(files[0])' "$base/macos")"
+            cp "$base/dmg/$dmg" "candidate/MangaReader_${VERSION}_${slug}.dmg"
+            cp "$base/macos/$archive" "candidate/MangaReader_${VERSION}_${slug}.app.tar.gz"
+            cp "$base/macos/$archive.sig" "candidate/MangaReader_${VERSION}_${slug}.app.tar.gz.sig"
+          done
+          node scripts/make-macos-manifest.mjs \
+            --dir candidate --version "$VERSION" --tag "$RELEASE_TAG" \
+            --repo "$REPO" --out candidate/latest-macos.json
+          ls -l candidate/
+
+      - name: Verify updater manifest (pre-Draft)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/verify-updater-manifest.mjs candidate/latest-macos.json \
+            --expect-version "${{ steps.identity.outputs.version }}" \
+            --require-platform darwin-aarch64
+          node scripts/verify-updater-manifest.mjs candidate/latest-macos.json \
+            --expect-version "${{ steps.identity.outputs.version }}" \
+            --require-platform darwin-x86_64
+
+      # 安装包摘要：覆盖 .dmg 与 .app.tar.gz，排除 .sig 与清单。
+      - name: Generate SHA256SUMS for installer assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const crypto = require("node:crypto");
+            const dir = "candidate";
+            const re = /\.(dmg|app\.tar\.gz)$/;
+            const names = fs.readdirSync(dir).filter((n) => re.test(n)).sort();
+            if (names.length !== 4) {
+              console.error(`macOS 安装包应恰好 4 个（2 dmg + 2 app.tar.gz），实际 ${names.length}`);
+              process.exit(1);
+            }
+            const lines = names.map((name) => {
+              const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, name))).digest("hex");
+              return `${hash}  ${name}`;
+            });
+            fs.writeFileSync(path.join(dir, "SHA256SUMS.txt"), lines.join("\n") + "\n");
+          '
+          cat candidate/SHA256SUMS.txt
+
+      - name: Re-check release state before Draft write
+        id: release_recheck
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+        run: |
+          set -euo pipefail
+          WORKDIR="${RUNNER_TEMP:-$(node -p 'require("os").tmpdir()')}"
+          mkdir -p "$WORKDIR"
+          OUT_FILE="$WORKDIR/mr-release-recheck-out-$$.txt"
+          ERR_FILE="$WORKDIR/mr-release-recheck-err-$$.txt"
+          : >"$OUT_FILE"
+          : >"$ERR_FILE"
+          trap 'status=$?; rm -f "$OUT_FILE" "$ERR_FILE" 2>/dev/null || true; exit $status' EXIT
+          set +e
+          gh release view "$TAG" --json isDraft --jq .isDraft >"$OUT_FILE" 2>"$ERR_FILE"
+          STATUS=$?
+          set -e
+          STATE="$(node scripts/release-governance/release-guard.mjs \
+            --status "$STATUS" --stdout-file "$OUT_FILE" --stderr-file "$ERR_FILE" --tag "$TAG")"
+          echo "state=$STATE" >> "$GITHUB_OUTPUT"
+
+      - name: Re-check candidate identity before Draft write
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CANDIDATE_TAG: ${{ steps.identity.outputs.tag }}
+          CANDIDATE_COMMIT: ${{ steps.identity.outputs.commit }}
+        run: node "$RUNNER_TEMP/candidate-gate/candidate-evidence.mjs"
+
+      - name: Create or reuse Draft release
+        id: draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+          COMMIT: ${{ steps.identity.outputs.commit }}
+          RELEASE_BODY: ${{ steps.notes.outputs.body }}
+          RELEASE_STATE: ${{ steps.release_recheck.outputs.state }}
+        run: |
+          set -euo pipefail
+          if [ "$RELEASE_STATE" = "draft" ]; then
+            echo "Draft 已存在，复用：$TAG"
+            gh release edit "$TAG" --notes "$RELEASE_BODY"
+          else
+            gh release create "$TAG" --target "$COMMIT" --draft \
+              --title "Moyu $TAG (Draft · macOS · 待审批)" \
+              --notes "$RELEASE_BODY"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload candidate artifacts to Draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+        run: gh release upload "$TAG" candidate/* --clobber
+
+      - name: Build and upload RC record
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.identity.outputs.tag }}
+          COMMIT: ${{ steps.identity.outputs.commit }}
+          QA_RUN_ID: ${{ inputs.qa_run_id }}
+        run: |
+          set -euo pipefail
+          rm -rf downloaded && mkdir -p downloaded
+          gh release download "$TAG" --dir downloaded --clobber
+          node -e '
+            const fs = require("fs");
+            const { buildRcRecord, collectCandidateArtifacts, renderRcSummary } = require("./scripts/release-governance/rc-record.mjs");
+            const artifacts = collectCandidateArtifacts("downloaded");
+            const record = buildRcRecord({
+              tag: process.env.TAG,
+              commit: process.env.COMMIT,
+              qa: { workflow: "qa-full", runId: process.env.QA_RUN_ID, buildCommit: process.env.COMMIT },
+              artifacts,
+            });
+            fs.writeFileSync("rc-record.json", JSON.stringify(record, null, 2) + "\n");
+            fs.writeFileSync("rc-summary.md", renderRcSummary(record) + "\n");
+          '
+          gh release upload "$TAG" rc-record.json rc-summary.md --clobber
+
+      - name: Summarize candidate
+        shell: bash
+        env:
+          TAG: ${{ steps.identity.outputs.tag }}
+          COMMIT: ${{ steps.identity.outputs.commit }}
+          QA_RUN_ID: ${{ inputs.qa_run_id }}
+        run: |
+          {
+            echo "### Release Candidate (macOS)"
+            echo ""
+            echo "- Tag: \`${TAG}\`"
+            echo "- Commit: \`${COMMIT}\`"
+            echo "- QA run: \`${QA_RUN_ID}\`"
+            echo "- 制品：aarch64 / x86_64 的 .dmg、.app.tar.gz 与签名"
+            echo "- 状态：**Draft（未公开）**，等待人工审批后由 publish 工作流发布"
+          } >> "$GITHUB_STEP_SUMMARY"

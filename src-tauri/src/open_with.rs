@@ -52,7 +52,7 @@ fn dedup_key(path: &str) -> String {
 ///
 /// - 跳过 argv[0]（可执行文件自身）；
 /// - 跳过空串与以 `-` 开头的开关参数；
-/// - 只接受**已存在的目录**或扩展名为 `.zip` / `.cbz` / `.rar` / `.cbr` 的文件（大小写不敏感）；
+/// - 只接受**已存在的目录**或扩展名为 `.zip` / `.cbz` / `.rar` / `.cbr` / `.pdf` 的文件（大小写不敏感）；
 /// - 按平台语义去重（Windows 忽略大小写，Linux/macOS 精确匹配），保留首次出现顺序。
 pub fn extract_paths(argv: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut out = Vec::new();
@@ -69,6 +69,7 @@ pub fn extract_paths(argv: impl IntoIterator<Item = String>) -> Vec<String> {
         let supported = path.is_dir()
             || (path.is_file()
                 && (crate::source::is_archive_path(path)
+                    || crate::source::is_pdf_path(path)
                     || crate::archive_convert::is_convertible_archive_path(path)));
         if !supported {
             continue;
@@ -174,6 +175,34 @@ pub fn handle_launch(app: &AppHandle, argv: Vec<String>) {
     });
 }
 
+/// macOS `RunEvent::Opened` 的 `file://` URL → 本地路径。
+///
+/// 非 `file://` URL（http 链接等）直接忽略；百分号编码由 `to_file_path`
+/// 解码。保留调用方顺序，大小写去重交给 [`extract_paths`] 的平台语义。
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "ios", target_os = "android")),
+    allow(dead_code)
+)]
+fn opened_urls_to_paths(urls: Vec<url::Url>) -> Vec<String> {
+    urls.into_iter()
+        .filter_map(|url| url.to_file_path().ok())
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// 处理 macOS Finder 双击 / Dock 拖入的打开事件。
+///
+/// 与命令行直开共用同一条链路：校验 → 后台导入 → 入队 → `open-with-pending`。
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "ios", target_os = "android")),
+    allow(dead_code)
+)]
+pub fn handle_opened_urls(app: &AppHandle, urls: Vec<url::Url>) {
+    let mut argv = vec![String::new()];
+    argv.extend(opened_urls_to_paths(urls));
+    handle_launch(app, argv);
+}
+
 /// 前端挂载时/收到 `open-with-pending` 后消费请求。
 #[tauri::command]
 pub fn take_pending_open(state: State<'_, Arc<AppState>>) -> Option<OpenWithRequest> {
@@ -206,6 +235,8 @@ mod tests {
         std::fs::write(&cbr, b"rar").unwrap();
         let text = dir.join("notes.txt");
         std::fs::write(&text, b"text").unwrap();
+        let pdf = dir.join("document.PDF");
+        std::fs::write(&pdf, b"%PDF-1.7").unwrap();
         let missing = dir.join("missing.cbz");
         let folder = dir.join("pages");
         std::fs::create_dir_all(&folder).unwrap();
@@ -219,21 +250,49 @@ mod tests {
             archive.to_string_lossy().into_owned(),
             upper.to_string_lossy().into_owned(),
             cbr.to_string_lossy().into_owned(),
+            pdf.to_string_lossy().into_owned(),
             folder.to_string_lossy().into_owned(),
             archive.to_string_lossy().into_owned(),
         ];
         let paths = extract_paths(argv);
         assert_eq!(
             paths.len(),
-            4,
-            "zip/cbz/cbr/目录各一条，重复项被去掉：{paths:?}"
+            5,
+            "zip/cbz/cbr/pdf/目录各一条，重复项被去掉：{paths:?}"
         );
         assert_eq!(paths[0], archive.to_string_lossy());
         assert_eq!(paths[1], upper.to_string_lossy());
         assert_eq!(paths[2], cbr.to_string_lossy());
-        assert_eq!(paths[3], folder.to_string_lossy());
+        assert_eq!(paths[3], pdf.to_string_lossy());
+        assert_eq!(paths[4], folder.to_string_lossy());
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn opened_file_urls_are_decoded_and_non_file_urls_skipped() {
+        let with_space = std::env::temp_dir().join("Moyu Library").join("海贼王.cbz");
+        let plain = std::env::temp_dir().join("plain.rar");
+        let urls = vec![
+            url::Url::from_file_path(&with_space).unwrap(),
+            url::Url::parse("https://example.com/book.cbz").unwrap(),
+            url::Url::from_file_path(&plain).unwrap(),
+        ];
+        let paths = opened_urls_to_paths(urls);
+        assert_eq!(
+            paths,
+            vec![
+                with_space.to_string_lossy().into_owned(),
+                plain.to_string_lossy().into_owned()
+            ]
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn macos_and_linux_dedup_is_case_sensitive() {
+        assert_ne!(dedup_key("/tmp/Book.cbz"), dedup_key("/tmp/book.cbz"));
+        assert_eq!(dedup_key("/tmp/Book.cbz"), "/tmp/Book.cbz");
     }
 
     #[test]

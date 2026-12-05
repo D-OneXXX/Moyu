@@ -124,7 +124,12 @@ fn detect_system_proxy_blocking() -> Result<Option<String>, String> {
         // 环境变量未配置时：GNOME gsettings → KDE kioslaverc。
         Ok(proxy_from_desktop_settings())
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        // 环境变量未配置时：读取系统网络代理（scutil --proxy）。
+        Ok(proxy_from_macos_settings())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         Ok(None)
     }
@@ -210,6 +215,64 @@ fn proxy_from_kioslaverc(content: &str) -> Option<String> {
 #[cfg(target_os = "linux")]
 fn proxy_from_desktop_settings() -> Option<String> {
     proxy_from_gnome().or_else(proxy_from_kde)
+}
+
+/// macOS `scutil --proxy` 解析（纯函数）。
+///
+/// 输出形如：
+/// ```text
+/// <dictionary> {
+///   HTTPEnable : 1
+///   HTTPProxy : 127.0.0.1
+///   HTTPPort : 7890
+///   HTTPSEnable : 1
+///   ...
+/// }
+/// ```
+/// 优先 HTTPS，其次 HTTP，最后 SOCKS（组合为 socks5://）；端口必须合法。
+#[cfg(any(target_os = "macos", test))]
+fn proxy_from_scutil(content: &str) -> Option<String> {
+    let mut values: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    for line in content.lines() {
+        let line = line.trim();
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        values.insert(key.trim(), value.trim());
+    }
+    let pick = |scheme: &str, enable: &str, host_key: &str, port_key: &str| -> Option<String> {
+        if values.get(enable).copied() != Some("1") {
+            return None;
+        }
+        let host = values.get(host_key)?.trim();
+        let port = values.get(port_key)?.parse::<u32>().ok()?;
+        if host.is_empty()
+            || host
+                .chars()
+                .any(|c| c.is_whitespace() || matches!(c, '/' | '\\' | '@' | '?' | '#'))
+            || port == 0
+            || port > 65535
+        {
+            return None;
+        }
+        normalize_proxy_value(&format!("{scheme}://{host}:{port}"))
+    };
+    pick("http", "HTTPSEnable", "HTTPSProxy", "HTTPSPort")
+        .or_else(|| pick("http", "HTTPEnable", "HTTPProxy", "HTTPPort"))
+        .or_else(|| pick("socks5", "SOCKSEnable", "SOCKSProxy", "SOCKSPort"))
+}
+
+/// macOS 系统代理：环境变量未配置时读取 `scutil --proxy`。
+#[cfg(target_os = "macos")]
+fn proxy_from_macos_settings() -> Option<String> {
+    let output = std::process::Command::new("scutil")
+        .arg("--proxy")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    proxy_from_scutil(&String::from_utf8_lossy(&output.stdout))
 }
 
 /// GNOME：`gsettings get org.gnome.system.proxy mode` 为 `manual` 时
@@ -530,5 +593,74 @@ mod tests {
         // 值带凭据或非法 scheme → normalize 拒绝。
         let cred = "[Proxy Settings]\nProxyType=1\nhttpsProxy=http://user:pass@127.0.0.1:1\n";
         assert_eq!(proxy_from_kioslaverc(cred), None);
+    }
+
+    #[test]
+    fn scutil_proxy_prefers_https_and_reads_enabled_entries() {
+        let output = r#"
+<dictionary> {
+  ExceptionsList : <array> {
+    0 : *.local
+    1 : 169.254/16
+  }
+  FTPPassive : 1
+  HTTPEnable : 1
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 8443
+  HTTPSProxy : proxy.example
+  SOCKSEnable : 1
+  SOCKSPort : 1080
+  SOCKSProxy : 127.0.0.1
+}
+"#;
+        assert_eq!(
+            proxy_from_scutil(output).as_deref(),
+            Some("http://proxy.example:8443")
+        );
+
+        // 关闭 HTTPS 时回退 HTTP。
+        let http_only = output.replace("HTTPSEnable : 1", "HTTPSEnable : 0");
+        assert_eq!(
+            proxy_from_scutil(&http_only).as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+
+        // HTTP 也关闭时回退 SOCKS5。
+        let socks_only = http_only.replace("HTTPEnable : 1", "HTTPEnable : 0");
+        assert_eq!(
+            proxy_from_scutil(&socks_only).as_deref(),
+            Some("socks5://127.0.0.1:1080")
+        );
+    }
+
+    #[test]
+    fn scutil_proxy_rejects_disabled_or_invalid_entries() {
+        let disabled = r#"
+<dictionary> {
+  HTTPEnable : 0
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 0
+  HTTPSProxy : 127.0.0.1
+  SOCKSEnable : 0
+  SOCKSPort : 1080
+  SOCKSProxy : 127.0.0.1
+}
+"#;
+        assert_eq!(proxy_from_scutil(disabled), None);
+        assert_eq!(proxy_from_scutil(""), None);
+
+        // 坏端口、空 host、带凭据的值都必须拒绝。
+        let bad_port =
+            "<dictionary> {\n  HTTPSEnable : 1\n  HTTPSPort : 99999\n  HTTPSProxy : 127.0.0.1\n}\n";
+        assert_eq!(proxy_from_scutil(bad_port), None);
+        let empty_host =
+            "<dictionary> {\n  HTTPSEnable : 1\n  HTTPSPort : 8443\n  HTTPSProxy :   \n}\n";
+        assert_eq!(proxy_from_scutil(empty_host), None);
+        let cred = "<dictionary> {\n  HTTPSEnable : 1\n  HTTPSPort : 8443\n  HTTPSProxy : http://user:pass@127.0.0.1:1\n}\n";
+        assert_eq!(proxy_from_scutil(cred), None);
     }
 }

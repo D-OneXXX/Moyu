@@ -29,6 +29,7 @@ import {
   type PageEntry,
 } from "../lib/tauri";
 import { cn } from "@/lib/utils";
+import { formatShortcutText } from "@/lib/platform";
 import PixelPet from "../components/PixelPet";
 import ErrorState from "../components/ErrorState";
 import { Toaster, toast } from "../components/Toast";
@@ -2961,7 +2962,7 @@ export default function Reader() {
                   className="flex items-baseline gap-3 rounded-lg px-2 py-1.5 text-[12px] odd:bg-muted/40"
                 >
                   <kbd className="mono min-w-[124px] shrink-0 rounded-md border border-border/60 bg-background/40 px-1.5 py-0.5 text-[11px] font-semibold text-foreground">
-                    {s.keysKey ? t(s.keysKey) : s.keys}
+                    {s.keysKey ? t(s.keysKey) : formatShortcutText(s.keys ?? "")}
                   </kbd>
                   <span className="text-muted-foreground">{t(s.actionKey)}</span>
                 </div>

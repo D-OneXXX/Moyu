@@ -11,7 +11,7 @@ No account, no telemetry — with seamless LAN phone handoff and free-form frame
 
 [![Latest Release](https://img.shields.io/github/v/release/D-OneXXX/Moyu?style=flat-square&label=Latest%20Release&color=38A8F8)](https://github.com/D-OneXXX/Moyu/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-38A8F8?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2B%20%7C%20Linux-0B111E?style=flat-square)](#download-and-install)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2B%20%7C%20Linux%20%7C%20macOS%2012%2B-0B111E?style=flat-square)](#download-and-install)
 [![Tauri 2 + Rust](https://img.shields.io/badge/Built%20with-Tauri%202%20%2B%20Rust-0B111E?style=flat-square)](https://v2.tauri.app/)
 [![i18n](https://img.shields.io/badge/i18n-6%20Languages-8B5CF6?style=flat-square)](#languages-and-appearance)
 
@@ -116,7 +116,7 @@ No account, no telemetry — with seamless LAN phone handoff and free-form frame
 
 ## Download and install
 
-Get the latest build from [GitHub Releases](https://github.com/D-OneXXX/Moyu/releases/latest). Builds are currently provided for **Windows x64** and **Linux x86_64**; macOS and ARM64 are not available.
+Get the latest build from [GitHub Releases](https://github.com/D-OneXXX/Moyu/releases/latest). Builds are provided for **Windows x64**, **Linux x86_64**, and **macOS 12+ (Apple Silicon / Intel)**.
 
 ### Windows 10 / 11
 
@@ -145,14 +145,35 @@ Get the latest build from [GitHub Releases](https://github.com/D-OneXXX/Moyu/rel
 
 - Default data: `~/.local/share/com.local.manga-reader`; cache: `~/.cache/com.local.manga-reader`.
 
+### macOS 12+
+
+- `.dmg` builds are provided for **Apple Silicon (arm64)** and **Intel (x86_64)**. Open the disk image and drag **`MangaReader.app`** into Applications.
+- The app is not notarised with an Apple Developer ID, so Gatekeeper blocks the first launch. Allow it in either way:
+  - Choose “Open Anyway” at the bottom of “System Settings → Privacy & Security”; or
+  - Run:
+
+    ```bash
+    xattr -cr /Applications/MangaReader.app
+    open /Applications/MangaReader.app
+    ```
+
+- Every release ships a `SHA256SUMS.txt` covering both architectures' `.dmg` and `.app.tar.gz`. In the download folder run:
+
+  ```bash
+  shasum -a 256 -c SHA256SUMS.txt
+  ```
+
+- In-app updates still verify Tauri updater signatures; the missing notarisation does not weaken update integrity checks.
+- Default data: `~/Library/Application Support/com.local.manga-reader`; cache: `~/Library/Caches/com.local.manga-reader`.
+
 <details>
 <summary><b>Default data and skin pack locations (backup and troubleshooting)</b></summary>
 
-| Content | Windows | Linux |
-| --- | --- | --- |
-| Library database `library.db` | `%APPDATA%\com.local.manga-reader` | `~/.local/share/com.local.manga-reader` |
-| Render / online cache | `%LOCALAPPDATA%\com.local.manga-reader` | `~/.cache/com.local.manga-reader` |
-| `.moyuskin` packs | `<data dir>\skins\<skin_id>\` | `<data dir>/skins/<skin_id>/` |
+| Content | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| Library database `library.db` | `%APPDATA%\com.local.manga-reader` | `~/.local/share/com.local.manga-reader` | `~/Library/Application Support/com.local.manga-reader` |
+| Render / online cache | `%LOCALAPPDATA%\com.local.manga-reader` | `~/.cache/com.local.manga-reader` | `~/Library/Caches/com.local.manga-reader` |
+| `.moyuskin` packs | `<data dir>\skins\<skin_id>\` | `<data dir>/skins/<skin_id>/` | `<data dir>/skins/<skin_id>/` |
 
 `.mrbackup` contains a sanitised library snapshot, reading progress, statistics, and allowlisted preferences. It **never includes comic files, image caches, or online request headers**.
 
@@ -186,7 +207,7 @@ Get the latest build from [GitHub Releases](https://github.com/D-OneXXX/Moyu/rel
 
 ## Build from source
 
-Requirements: **Node.js 22+**, stable Rust, the Tauri 2 platform dependencies, and WebView2 on Windows.
+Requirements: **Node.js 22+**, stable Rust, the Tauri 2 platform dependencies, WebView2 on Windows, and Xcode Command Line Tools on macOS.
 
 ```bash
 npm ci

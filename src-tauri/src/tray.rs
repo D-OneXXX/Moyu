@@ -48,6 +48,12 @@ pub(crate) fn is_exiting() -> bool {
     EXITING.load(Ordering::SeqCst)
 }
 
+/// Mark a non-tray quit (macOS `Cmd+Q`, menu exit) so the window close
+/// interceptor never hides the window instead of letting the app exit.
+pub(crate) fn mark_exiting() {
+    EXITING.store(true, Ordering::SeqCst);
+}
+
 /// Whether the tray icon actually exists. When tray initialization failed
 /// (e.g. a Linux desktop without a tray host), hiding the window would strand
 /// the app with no way back, so the close interceptor must not run.

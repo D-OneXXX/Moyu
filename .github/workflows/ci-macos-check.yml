@@ -19,8 +19,8 @@ concurrency:
 
 jobs:
   check:
-    name: tsc + cargo test (macos-14)
-    runs-on: macos-14
+    name: tsc + cargo test (macos-15)
+    runs-on: macos-15
     env:
       CARGO_INCREMENTAL: 0
     steps:

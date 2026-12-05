@@ -22,7 +22,7 @@ concurrency:
 jobs:
   publish:
     name: Verify binding → publish Draft (macOS)
-    runs-on: macos-14
+    runs-on: macos-15
     environment: release-macos
     permissions:
       contents: write # 仅用于发布 Draft、接力清单与发布后校验

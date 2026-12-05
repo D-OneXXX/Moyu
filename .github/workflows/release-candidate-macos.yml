@@ -34,7 +34,7 @@ concurrency:
 jobs:
   candidate:
     name: Build signed macOS candidate → Draft
-    runs-on: macos-14
+    runs-on: macos-15
     environment: release-macos
     permissions:
       contents: write # 仅用于创建 Draft 与上传候选制品

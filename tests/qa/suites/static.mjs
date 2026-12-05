@@ -1704,14 +1704,14 @@ export function checkReleaseSurface(root, report) {
   const workflowsDir = path.join(root, ".github", "workflows");
   const platformWorkflows = {
     ".github/workflows/ci-macos-check.yml": [
-      "macos-14",
+      "macos-15",
       "npx tsc --noEmit",
       "cargo test --lib",
       "run-qa.mjs --suite=static",
     ],
     ".github/workflows/release-candidate-macos.yml": [
       "workflow_dispatch",
-      "macos-14",
+      "macos-15",
       "aarch64-apple-darwin",
       "x86_64-apple-darwin",
       "tauri.macos.conf.json",

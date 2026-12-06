@@ -76,7 +76,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY3Q0IzMDQ0NjBFMDhFNEEKUldSS2p1QmdSRERMWjBNTEpWb2E3N1l6MFFJYzRVMHl6L3BEZWM3NUNKOGcxY2hoNHVYZDVRdnEK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE2MTVGM0QzRTQxNkU2NUUKUldSZTVoYmswL01WcHZaSDdJOS96bGhSMDVkRVVvT1J0My9Tc2Y4bXBWZTRUdU9menhFS0pjenQK",
       "endpoints": [
         "https://github.com/D-OneXXX/Moyu/releases/latest/download/latest.json"
       ],

@@ -118,7 +118,7 @@
 
 从 [GitHub Releases](https://github.com/D-OneXXX/Moyu/releases/latest) 获取最新版本。当前提供 **Windows x64**、**Linux x86_64** 与 **macOS 12+（Apple Silicon / Intel）**。
 
-> **安装包更名说明**：`v1.0.0` 起安装包统一命名为 **Moyu**。从 `0.21.x` 升级的用户直接安装即可自动继承原书库数据；旧版 `MangaReader` 的卸载条目可手动移除。
+> **安装包更名与签名说明**：`v1.0.0` 起安装包统一命名为 **Moyu**，并启用三端统一的新签名密钥。从 `0.21.x` 升级的用户请从 Releases 页面手动下载安装一次，书库数据会自动继承；旧版 `MangaReader` 的卸载条目可手动移除。
 
 ### Windows 10 / 11
 

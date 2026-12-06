@@ -1075,6 +1075,27 @@ test("发布证据：qa-full 不得被参数化为半套 QA", () => {
   );
 });
 
+test("macOS 候选：合并共享清单前必须带 GH_TOKEN 拉取 Draft 既有条目", () => {
+  const source = workflow("release-candidate-macos.yml");
+  const section = source
+    .split("      - name: Generate and collect candidate artifacts")[1]
+    .split(/\n      - name: /)[0];
+  assert.match(
+    section,
+    /GH_TOKEN:\s*\$\{\{\s*secrets\.GITHUB_TOKEN\s*\}\}/,
+    "缺少 GH_TOKEN 时 gh release download 会静默失败，macOS 会覆盖 Windows 的 latest.json/SHA256SUMS",
+  );
+  assert.match(section, /gh release download "\$RELEASE_TAG" -p latest\.json -D existing --clobber/);
+  assert.doesNotMatch(
+    section,
+    /gh release download[^\n]*\|\|\s*true/,
+    "Draft 已存在时下载既有清单失败必须失败关闭，不得静默从空清单开始",
+  );
+  assert.match(section, /--manifest existing\/latest\.json --out candidate\/latest\.json/);
+  assert.match(section, /合并 latest\.json 丢失既有平台条目/);
+  assert.match(section, /合并 SHA256SUMS\.txt 丢失既有安装包/);
+});
+
 test("三端统一：产品名 Moyu、macOS 双架构与单一 vX.Y.Z Release", () => {
   const tauri = JSON.parse(
     fs.readFileSync(

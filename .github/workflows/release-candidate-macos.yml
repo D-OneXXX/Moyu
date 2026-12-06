@@ -215,6 +215,7 @@ jobs:
         id: artifacts
         shell: bash
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.identity.outputs.tag }}
           VERSION: ${{ steps.identity.outputs.version }}
           REPO: ${{ github.repository }}
@@ -231,16 +232,22 @@ jobs:
             cp "$base/macos/$archive" "candidate/Moyu_${VERSION}_${slug}.app.tar.gz"
             cp "$base/macos/$archive.sig" "candidate/Moyu_${VERSION}_${slug}.app.tar.gz.sig"
           done
-          # 先取 Draft 中已有的共享清单（Windows 可能已先上传）；不存在时
-          # 让 merge 脚本从空清单开始。
+          # 先取 Draft 中已有的共享清单（Windows 必然已先上传）；不存在时
+          # 让 merge 脚本从空清单开始。Draft 已存在却取不到清单说明顺序或
+          # 权限有问题，必须失败关闭，绝不能静默覆盖其他平台条目。
           mkdir -p existing
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release download "$RELEASE_TAG" -p latest.json -D candidate --clobber 2>/dev/null || true
-            gh release download "$RELEASE_TAG" -p SHA256SUMS.txt -D existing --clobber 2>/dev/null || true
+            gh release download "$RELEASE_TAG" -p latest.json -D existing --clobber
+            gh release download "$RELEASE_TAG" -p SHA256SUMS.txt -D existing --clobber
+            test -s existing/latest.json
+            test -s existing/SHA256SUMS.txt
+          else
+            echo "Draft $RELEASE_TAG 尚不存在：请先跑 Windows 候选，再跑 macOS 候选" >&2
+            exit 1
           fi
           BASE_URL="https://github.com/${REPO}/releases/download/${RELEASE_TAG}"
           node scripts/release-governance/merge-updater-manifest.mjs \
-            --manifest candidate/latest.json --out candidate/latest.json \
+            --manifest existing/latest.json --out candidate/latest.json \
             --version "$VERSION" \
             --platform darwin-aarch64 \
             --artifact "candidate/Moyu_${VERSION}_aarch64.app.tar.gz" \
@@ -250,6 +257,31 @@ jobs:
             --url "${BASE_URL}/Moyu_${VERSION}_x86_64.app.tar.gz"
           node scripts/release-governance/merge-sha256sums.mjs \
             --dir candidate --existing existing/SHA256SUMS.txt --out candidate/SHA256SUMS.txt
+          node -e '
+            const fs = require("node:fs");
+            const before = JSON.parse(fs.readFileSync("existing/latest.json", "utf8")).platforms || {};
+            const after = JSON.parse(fs.readFileSync("candidate/latest.json", "utf8")).platforms || {};
+            for (const name of Object.keys(before)) {
+              if (!after[name]) {
+                console.error(`合并 latest.json 丢失既有平台条目：${name}`);
+                process.exit(1);
+              }
+              if (after[name].signature !== before[name].signature || after[name].url !== before[name].url) {
+                console.error(`合并 latest.json 改写了既有平台条目：${name}`);
+                process.exit(1);
+              }
+            }
+            const names = (p) => fs.readFileSync(p, "utf8").trim().split("\n").filter(Boolean)
+              .map((line) => line.trim().split(/\s+/).pop());
+            const existingNames = new Set(names("existing/SHA256SUMS.txt"));
+            const mergedNames = new Set(names("candidate/SHA256SUMS.txt"));
+            for (const name of existingNames) {
+              if (!mergedNames.has(name)) {
+                console.error(`合并 SHA256SUMS.txt 丢失既有安装包：${name}`);
+                process.exit(1);
+              }
+            }
+          '
           ls -l candidate/
 
       - name: Verify updater manifest (pre-Draft)

@@ -505,7 +505,7 @@ const gateExpected = {
   platform: "windows-x86_64",
   artifactName: "MangaReader_0.17.2_x64-setup.exe",
   artifactSha256: gateDigest,
-  publicKeyId: "67CB304460E08E4A",
+  publicKeyId: "A615F3D3E416E65E",
   now: new Date().toISOString(),
 };
 const gateSignature = {

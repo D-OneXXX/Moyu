@@ -19,7 +19,7 @@ const ARTIFACT_SHA = "a".repeat(64);
 const PREVIOUS_SHA = "b".repeat(64);
 const BOOK_ID = "1".repeat(64);
 const SNAPSHOT_SHA = "c".repeat(64);
-const KEY_ID = "67CB304460E08E4A";
+const KEY_ID = "A615F3D3E416E65E";
 const NOW = "2026-10-27T00:00:00.000Z";
 
 const record = {
@@ -154,8 +154,8 @@ const expected = {
 };
 
 test("publicKeyId：从 minisign 公钥文本取 key ID", () => {
-  const text = "untrusted comment: minisign public key: 67CB304460E08E4A\nRWS...==\n";
-  assert.equal(publicKeyId(text), "67CB304460E08E4A");
+  const text = "untrusted comment: minisign public key: A615F3D3E416E65E\nRWS...==\n";
+  assert.equal(publicKeyId(text), "A615F3D3E416E65E");
   assert.equal(publicKeyId("nope"), null);
 });
 

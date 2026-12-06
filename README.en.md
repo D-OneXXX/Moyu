@@ -118,7 +118,7 @@ No account, no telemetry — with seamless LAN phone handoff and free-form frame
 
 Get the latest build from [GitHub Releases](https://github.com/D-OneXXX/Moyu/releases/latest). Builds are provided for **Windows x64**, **Linux x86_64**, and **macOS 12+ (Apple Silicon / Intel)**.
 
-> **Package rename:** starting with `v1.0.0`, installers are named **Moyu**. Users upgrading from `0.21.x` can install directly and keep their existing library data; the old `MangaReader` uninstall entry can be removed manually.
+> **Package rename and signing:** starting with `v1.0.0`, installers are named **Moyu** and use a new unified signing key for all three platforms. Users upgrading from `0.21.x` should download and install once from the Releases page; the existing library data is kept. The old `MangaReader` uninstall entry can be removed manually.
 
 ### Windows 10 / 11
 
